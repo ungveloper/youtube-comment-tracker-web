@@ -38,3 +38,142 @@
 .new-review-button:hover,.new-review-button:focus-visible{background:#dbeaff;outline:2px solid #5b9dff;outline-offset:2px}
 @media(max-width:1050px){.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stat-card{min-height:92px}.tabbar{gap:13px}.new-review-button{padding:6px}}
+
+
+/* Readable, centered dashboard: 5xl (64rem = 1024px) on large screens. */
+.page-area{
+  width:100%;
+  max-width:64rem;
+  margin-inline:auto;
+  padding:clamp(20px,2.1vw,32px);
+}
+.dashboard,.settings-page{width:100%;min-width:0}
+.thread-list{width:100%;max-width:none}
+
+/* Independent search field (left) and compact, adjacent filters (right). */
+.toolbar.toolbar-grouped{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px 24px;
+  margin-bottom:18px;
+}
+.toolbar-grouped .searchbox{
+  flex:1 1 320px;
+  max-width:460px;
+  min-width:min(100%,250px);
+}
+.toolbar-grouped .filter-group{
+  display:flex;
+  align-items:center;
+  flex:0 1 auto;
+  justify-content:flex-end;
+  gap:8px;
+  min-width:0;
+}
+.toolbar-grouped .select-wrap{flex:0 0 auto;min-width:155px;max-width:210px}
+.toolbar-grouped .filter-group .select-wrap:first-child{max-width:205px}
+.toolbar-grouped .filter-group .select-wrap:last-child{max-width:185px}
+
+/* Visible action block for sequential recommendations (never auto-posts). */
+.bulk-ai-toolbar{
+  border:1px solid #f0c6cc;
+  background:#fff8f8;
+  padding:14px 16px;
+  border-radius:13px;
+  margin:1px 0 18px;
+  gap:14px;
+}
+.bulk-ai-status{font-size:14px;color:#665e69;flex:1 1 260px;line-height:1.55}
+.bulk-ai-status strong{color:#bd2638}
+.bulk-ai-toolbar .bulk-ai-primary{
+  min-height:43px;
+  padding:10px 17px;
+  border:1px solid #bc2434;
+  border-radius:10px;
+  background:#d72c41;
+  color:#fff;
+  font-size:14px;
+  font-weight:750;
+  box-shadow:0 4px 12px #c71d3130;
+}
+.bulk-ai-toolbar .bulk-ai-primary:hover{background:#bd2034;box-shadow:0 5px 17px #c71d3145}
+.bulk-ai-toolbar .bulk-ai-primary:focus-visible{outline:3px solid #f5a5b1;outline-offset:2px}
+.bulk-ai-toolbar .bulk-ai-primary:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+
+/* Thumbnail beside the video title on channel-wide thread cards. */
+.thread-video{
+  display:flex;
+  align-items:center;
+  gap:14px;
+  padding:13px 0;
+  min-width:0;
+}
+.thread-video-thumbnail{
+  display:block;
+  flex:0 0 112px;
+  width:112px;
+  aspect-ratio:16/9;
+  border-radius:8px;
+  overflow:hidden;
+  background:#edf0f3;
+}
+.thread-video-thumbnail img{display:block;width:100%;height:100%;object-fit:cover}
+.thread-video-info{
+  min-width:0;
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  justify-content:center;
+  gap:6px;
+}
+.thread-video-info strong{
+  max-width:100%;
+  font-size:15px;
+  line-height:1.45;
+  white-space:normal;
+  overflow:hidden;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+}
+.thread-video-info a{font-size:13px}
+
+/* A distinct reply-writing area to improve visibility for operators. */
+.reply-composer{
+  margin-top:18px;
+  padding:18px;
+  background:#f6f8fc;
+  border:1px solid #dce4ee;
+  border-radius:12px;
+}
+.reply-composer-heading{display:flex;align-items:center;gap:9px;margin-bottom:12px}
+.reply-composer-icon{
+  width:29px;height:29px;
+  border-radius:8px;
+  background:#ffe6e9;
+  color:#c82d43;
+  display:inline-flex;align-items:center;justify-content:center;
+}
+.reply-composer-heading label{font-size:15px;font-weight:750;color:#303947;cursor:text}
+.reply-composer textarea{background:#fff;border-color:#cbd6e3;line-height:1.75}
+.reply-composer textarea:focus-visible{border-color:#c82d43;outline:2px solid #f9cdd5;outline-offset:1px}
+.reply-composer .tiny-info{color:#667384}
+
+@media(max-width:800px){
+  .toolbar-grouped .searchbox{max-width:none;flex-basis:100%}
+  .toolbar-grouped .filter-group{width:100%;justify-content:flex-start}
+  .toolbar-grouped .filter-group .select-wrap{flex:1 1 0;max-width:none;min-width:0}
+  .page-area{padding:22px 18px}
+}
+@media(max-width:480px){
+  .toolbar-grouped .filter-group{flex-wrap:wrap}
+  .toolbar-grouped .filter-group .select-wrap{flex:1 1 155px;max-width:none}
+  .bulk-ai-toolbar{padding:12px}
+  .bulk-ai-actions{width:100%;flex-wrap:wrap}
+  .bulk-ai-toolbar .bulk-ai-primary{width:100%}
+  .thread-video-thumbnail{flex-basis:92px;width:92px}
+  .reply-composer{padding:13px}
+}
