@@ -31,7 +31,7 @@ export async function ownChannel():Promise<Channel>{
   const items=json.items||[];
   const item=items.find((it:any)=>it.id===process.env.YOUTUBE_CHANNEL_ID)||(!process.env.YOUTUBE_CHANNEL_ID?items[0]:null);
   if(!item)throw new ApiError('OAuth 채널과 YOUTUBE_CHANNEL_ID가 일치하지 않습니다.',403,'channel_mismatch');
-  return {id:item.id,title:item.snippet?.title||'YouTube Channel',avatar:item.snippet?.thumbnails?.default?.url||'',videoCount:Number(item.statistics?.videoCount||0),uploadsId:item.contentDetails?.relatedPlaylists?.uploads||''};
+  return {id:item.id,title:item.snippet?.title||'YouTube Channel',avatar:item.snippet?.thumbnails?.high?.url||item.snippet?.thumbnails?.medium?.url||item.snippet?.thumbnails?.default?.url||'',videoCount:Number(item.statistics?.videoCount||0),uploadsId:item.contentDetails?.relatedPlaylists?.uploads||''};
 }
 export function extractChannelInput(input:string){
   const raw=input.trim();if(/^UC[\w-]{22}$/.test(raw))return {kind:'id',value:raw};
@@ -40,9 +40,38 @@ export function extractChannelInput(input:string){
 }
 export async function assertInputChannel(input:string,channel:Channel){const parsed=extractChannelInput(input);if(!parsed)throw new ApiError('지원하는 채널 URL, @핸들 또는 UC 채널 ID를 입력하세요.',400,'invalid_channel');let result=parsed.value;if(parsed.kind!=='id'){const params=parsed.kind==='handle'?{forHandle:parsed.value}:{forUsername:parsed.value};const json=await youtube('channels',{part:'id',...params});result=json.items?.[0]?.id||'';}if(result!==channel.id)throw new ApiError('입력한 채널과 OAuth로 연결한 채널이 다릅니다.',403,'channel_mismatch');return channel;}
 export async function videosPage(channel:Channel,pageToken?:string):Promise<ApiPage<Video>>{
-  const json=await youtube('playlistItems',{part:'snippet,contentDetails',playlistId:channel.uploadsId,maxResults:50,pageToken});
-  const items=(json.items||[]).filter((it:any)=>it.contentDetails?.videoId).map((it:any)=>({id:it.contentDetails.videoId,title:it.snippet?.title||'제목 없음',description:it.snippet?.description||'',publishedAt:it.contentDetails?.videoPublishedAt||it.snippet?.publishedAt||'',thumbnail:it.snippet?.thumbnails?.medium?.url||it.snippet?.thumbnails?.default?.url||'',channelId:channel.id}));
-  return {items,nextPageToken:json.nextPageToken,total:channel.videoCount,quotaUnits:1};
+  const playlist=await youtube('playlistItems',{part:'snippet,contentDetails',playlistId:channel.uploadsId,maxResults:50,pageToken});
+  const source=(playlist.items||[]).filter((it:any)=>it.contentDetails?.videoId);
+  const ids=source.map((it:any)=>it.contentDetails.videoId as string);
+  // Playlist snippet thumbnails are often only 320x180. Ask videos.list for the
+  // best resolution actually published by YouTube; never hardcode a maxres URL.
+  let detailed=new Map<string,any>();
+  let quotaUnits=1;
+  if(ids.length){
+    try{
+      const response=await youtube('videos',{part:'snippet',id:ids.join(',')});
+      detailed=new Map((response.items||[]).map((video:any)=>[video.id,video.snippet]));
+      quotaUnits+=1;
+    }catch(error){
+      // A thumbnail upgrade should not hide otherwise accessible videos.
+      console.warn('Unable to retrieve high-resolution video thumbnails:',error instanceof Error?error.message:'YouTube API error');
+    }
+  }
+  const items=source.map((it:any)=>{
+    const id=it.contentDetails.videoId as string;
+    const snippet=detailed.get(id)||it.snippet||{};
+    const thumbs=snippet.thumbnails||{};
+    const fallback=it.snippet?.thumbnails||{};
+    return {
+      id,
+      title:snippet.title||it.snippet?.title||'제목 없음',
+      description:snippet.description||it.snippet?.description||'',
+      publishedAt:it.contentDetails?.videoPublishedAt||it.snippet?.publishedAt||'',
+      thumbnail:thumbs.maxres?.url||thumbs.standard?.url||thumbs.high?.url||thumbs.medium?.url||fallback.maxres?.url||fallback.standard?.url||fallback.high?.url||fallback.medium?.url||fallback.default?.url||'',
+      channelId:channel.id,
+    } satisfies Video;
+  });
+  return {items,nextPageToken:playlist.nextPageToken,total:channel.videoCount,quotaUnits};
 }
 export function commentFrom(raw:any):Comment {const s=raw.snippet||{};return {id:raw.id,parentId:s.parentId,author:s.authorDisplayName||'이름 없음',authorChannelId:s.authorChannelId?.value||'',authorAvatar:s.authorProfileImageUrl||'',text:s.textOriginal??s.textDisplay??'',publishedAt:s.publishedAt||'',updatedAt:s.updatedAt||s.publishedAt||'',likeCount:s.likeCount||0};}
 export async function repliesAll(parentId:string):Promise<Comment[]> {

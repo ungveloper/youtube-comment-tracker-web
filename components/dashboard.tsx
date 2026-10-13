@@ -1,8 +1,8 @@
 'use client';
 import React,{useEffect,useMemo,useRef,useState} from 'react';import {useTracker,useSummary} from './tracker-provider';
-import type {Video} from '@/lib/types';import {threadStatus,searchThreads} from '@/lib/thread-logic';import {dateLabel} from '@/lib/utils';
-import {Button} from './ui/button';import {Badge} from './ui/badge';import {Input} from './ui/input';import {ThreadCard} from './thread-card';
-import {Clapperboard,MessageSquare,AlertCircle,Search,ChevronRight,X,Filter,RefreshCw,MessageCircle,Clock3,Inbox} from 'lucide-react';
+import type {Video} from '@/lib/types';import {visibleBatch,runBatch} from '@/lib/bulk-ai';import type {BulkState} from '@/lib/bulk-ai';import {threadStatus,searchThreads} from '@/lib/thread-logic';import {dateLabel} from '@/lib/utils';
+import {Button} from './ui/button';import {Badge} from './ui/badge';import {Input} from './ui/input';import {ThreadCard} from './thread-card';import type {ThreadCardHandle} from './thread-card';
+import {Clapperboard,MessageSquare,AlertCircle,Search,ChevronRight,X,Filter,RefreshCw,MessageCircle,Clock3,Inbox,Sparkles,Square} from 'lucide-react';
 type MainTab='all'|'unanswered'|'waiting';type VideoFilter='waiting'|'completed'|'all';type Sort='latest'|'oldest'|'most'|'least';
 const tabs:{id:MainTab;name:string;icon:React.ComponentType<{size?:number}>}[]=[{id:'all',name:'전체 영상',icon:Clapperboard},{id:'unanswered',name:'미답글 영상',icon:AlertCircle},{id:'waiting',name:'답글 대기',icon:MessageSquare}];
 function compareVideos(a:Video,b:Video,sort:Sort,counts:Map<string,number>){if(sort==='most')return (counts.get(b.id)||0)-(counts.get(a.id)||0)||b.publishedAt.localeCompare(a.publishedAt);if(sort==='least')return (counts.get(a.id)||0)-(counts.get(b.id)||0)||b.publishedAt.localeCompare(a.publishedAt);return sort==='oldest'?a.publishedAt.localeCompare(b.publishedAt):b.publishedAt.localeCompare(a.publishedAt)}
@@ -13,6 +13,12 @@ export function Dashboard(){const t=useTracker();const summary=useSummary();cons
  const allVideoMap=useMemo(()=>new Map(t.videos.map(v=>[v.id,v])),[t.videos]);
  const filteredVideos=useMemo(()=>t.videos.filter(v=>(tab!=='unanswered'||(countMap.get(v.id)||0)>0)&&v.title.toLowerCase().includes(search.toLowerCase().trim())).sort((a,b)=>compareVideos(a,b,sort,countMap)),[t.videos,tab,countMap,search,sort]);
  const filteredThreads=useMemo(()=>searchThreads(t.threads.filter(th=>threadStatus(th,t.channel?.id||'').pending),commentSearch,t.videos).filter(th=>!videoSelect||th.videoId===videoSelect).sort((a,b)=>commentSort==='latest'?b.top.publishedAt.localeCompare(a.top.publishedAt):a.top.publishedAt.localeCompare(b.top.publishedAt)),[t.threads,t.videos,t.channel?.id,commentSearch,videoSelect,commentSort]);
+ // The bulk operation takes a snapshot of precisely the cards rendered below.
+ const visibleWaitingThreads=filteredThreads.slice(0,visibleThreads);
+ const aiCardRefs=useRef(new Map<string,ThreadCardHandle>());
+ const bulkRunning=useRef(false);
+ const cancelBulk=useRef(false);
+ const [bulkState,setBulkState]=useState<BulkState|null>(null);
  const selectedVideo=selected?allVideoMap.get(selected):undefined;
  const selectedThreads=useMemo(()=>t.threads.filter(th=>th.videoId===selected&&(videoFilter==='all'||threadStatus(th,t.channel?.id||'').pending===(videoFilter==='waiting'))).sort((a,b)=>b.top.publishedAt.localeCompare(a.top.publishedAt)),[t.threads,selected,videoFilter,t.channel?.id]);
  useEffect(()=>{localStorage.setItem('ytct:tab',tab);setVisibleVideos(30);setVisibleThreads(20)},[tab]);
@@ -20,6 +26,30 @@ export function Dashboard(){const t=useTracker();const summary=useSummary();cons
  useEffect(()=>{localStorage.setItem('ytct:panelWidth',String(width))},[width]);
  useEffect(()=>{const onMove=(e:MouseEvent)=>{if(resizing.current)setWidth(Math.max(430,Math.min(window.innerWidth-260,window.innerWidth-e.clientX)))};const onUp=()=>{resizing.current=false;document.body.classList.remove('resizing')};window.addEventListener('mousemove',onMove);window.addEventListener('mouseup',onUp);return()=>{window.removeEventListener('mousemove',onMove);window.removeEventListener('mouseup',onUp)}},[]);
  const seenCount=useRef(0);useEffect(()=>{if(t.newIds.size>seenCount.current){setToast(`새로운 댓글 또는 대댓글 ${t.newIds.size-seenCount.current}건이 발견되었습니다.`);const timer=setTimeout(()=>setToast(''),5000);seenCount.current=t.newIds.size;return()=>clearTimeout(timer)}seenCount.current=t.newIds.size},[t.newIds]);
+ const generateVisibleAi=async()=>{
+  if(bulkRunning.current||!visibleWaitingThreads.length)return;
+  const ids=visibleBatch(filteredThreads,visibleThreads);
+  if(!window.confirm(`현재 화면에 표시된 댓글 ${ids.length}건에 대해 위에서 아래로 AI 답글을 순차 추천할까요?\n이미 AI 추천이 저장된 댓글은 건너뜁니다. 새로운 추천에는 OpenAI API 사용 요금이 발생할 수 있습니다.\n답글은 YouTube에 자동 등록되지 않습니다.`))return;
+  bulkRunning.current=true;
+  cancelBulk.current=false;
+  let progress:BulkState={total:ids.length,processed:0,created:0,skipped:0,failed:0,running:true,cancelled:false};
+  setBulkState(progress);
+  try{
+    progress=await runBatch(ids,async id=>{
+      const card=aiCardRefs.current.get(id);
+      if(!card){cancelBulk.current=true;return 'failed';}
+      return await card.generate(true);
+    },()=>cancelBulk.current,next=>setBulkState(next));
+  }finally{
+    const wasCancelled=cancelBulk.current||progress.cancelled;
+    bulkRunning.current=false;
+    progress={...progress,running:false,cancelled:wasCancelled};
+    setBulkState(progress);
+    setToast(wasCancelled?(progress.failed?'AI 추천 도중 오류가 발생해 중단했습니다. 해당 댓글의 오류를 확인해 주세요.':'현재 작업 이후 AI 일괄 추천을 중단했습니다.'):`표시된 댓글 AI 추천 완료 · 신규 ${progress.created}건, 기존 추천 ${progress.skipped}건`);
+  }
+ };
+ useEffect(()=>{if(tab!=='waiting')cancelBulk.current=true},[tab]);
+ useEffect(()=>()=>{cancelBulk.current=true},[]);
  const handleSubmitted=()=>{setTimeout(()=>{const next=document.querySelector('.thread-card[data-thread-id]');if(next)next.scrollIntoView({behavior:'smooth',block:'center'});else setToast('현재 목록에 남은 답글 대기 댓글이 없습니다.')},120)};
  return <div className="dashboard"><div className="page-header"><div><h1>댓글 관리</h1><p className="subtext">채널 전체의 답글 대기를 확인하고 AI 추천으로 빠르게 응답하세요.</p></div><div className="phase-label"><span className={t.sync.working?'status-dot active':'status-dot'}/> {t.sync.threadsDone?'전체 수집 완료':t.sync.working?'동기화 진행 중 · 현재 수치는 잠정값':'캐시 데이터 또는 수집 대기'}</div></div>
   <div className="stat-grid"><Stat icon={Clapperboard} name="전체 영상" count={summary.videos} active={tab==='all'} onClick={()=>setTab('all')}/><Stat icon={AlertCircle} name="미답글 영상" count={summary.pendingVideos} active={tab==='unanswered'} onClick={()=>setTab('unanswered')}/><Stat icon={MessageSquare} name="답글 대기" count={summary.pendingThreads} active={tab==='waiting'} onClick={()=>setTab('waiting')}/></div>
@@ -29,7 +59,17 @@ export function Dashboard(){const t=useTracker();const summary=useSummary();cons
     <div className="video-grid">{filteredVideos.slice(0,visibleVideos).map(v=><button key={v.id} type="button" className="video-card" onClick={()=>{setSelected(v.id);setVideoFilter('waiting')}}><div className="video-thumb">{v.thumbnail?<img src={v.thumbnail} alt=""/>:<Clapperboard size={30}/>}<span className="thumb-over"><ChevronRight size={20}/></span></div><div className="video-info"><strong title={v.title}>{v.title}</strong><div className="video-footer"><time>{dateLabel(v.publishedAt)}</time>{countMap.has(v.id)?<Badge kind="warning">미답글 {countMap.get(v.id)}건</Badge>:<Badge>미답글 {t.sync.threadsDone?'0건':'확인 중'}</Badge>}</div></div></button>)}</div>
     {!filteredVideos.length&&<Empty text={t.sync.working?'영상을 불러오는 중입니다.':'조건에 맞는 영상이 없습니다.'}/>}{filteredVideos.length>visibleVideos&&<div className="load-more"><Button variant="outline" onClick={()=>setVisibleVideos(s=>s+30)}>영상 30개 더 보기</Button></div>}</>:
     <><div className="toolbar wrap"><div className="searchbox"><Search size={17}/><Input placeholder="댓글·작성자·영상 제목 검색" value={commentSearch} onChange={e=>{setCommentSearch(e.target.value);setVisibleThreads(20)}}/></div><label className="select-wrap"><Filter size={15}/><select aria-label="영상 필터" value={videoSelect} onChange={e=>{setVideoSelect(e.target.value);setVisibleThreads(20)}}><option value="">모든 영상</option>{t.videos.map(v=><option value={v.id} key={v.id}>{v.title}</option>)}</select></label><label className="select-wrap"><Clock3 size={15}/><select aria-label="댓글 정렬" value={commentSort} onChange={e=>setCommentSort(e.target.value as 'latest'|'oldest')}><option value="latest">최신 댓글순</option><option value="oldest">오래된 댓글순</option></select></label></div>
-    <div className="thread-list">{filteredThreads.slice(0,visibleThreads).map(th=><ThreadCard key={th.id} thread={th} video={allVideoMap.get(th.videoId)} onSubmitted={handleSubmitted}/>)}</div>
+    <div className="bulk-ai-toolbar">
+      <div className="bulk-ai-status">
+        <span>현재 표시된 댓글 <strong>{visibleWaitingThreads.length}건</strong>만 AI 추천합니다. (기존 추천은 건너뜀)</span>
+        {bulkState&&<><span aria-live="polite">{bulkState.running?'진행 중':bulkState.cancelled?'중단됨':'완료'} · {bulkState.processed}/{bulkState.total} · 신규 {bulkState.created} · 건너뜀 {bulkState.skipped}{bulkState.failed>0?` · 실패 ${bulkState.failed}`:''}</span><div className="bulk-ai-progress" role="progressbar" aria-label="AI 답글 추천 진행률" aria-valuemin={0} aria-valuemax={bulkState.total} aria-valuenow={bulkState.processed}><span style={{width:`${bulkState.total?bulkState.processed/bulkState.total*100:0}%`}}/></div></>}
+      </div>
+      <div className="bulk-ai-actions">
+        {bulkState?.running&&<Button size="sm" variant="outline" onClick={()=>{cancelBulk.current=true}}><Square size={13}/> 현재 요청 후 중단</Button>}
+        <Button size="sm" variant="outline" onClick={()=>void generateVisibleAi()} disabled={Boolean(bulkState?.running)||!visibleWaitingThreads.length||!t.status?.aiReady} title={!t.status?.aiReady?'설정에서 OpenAI API 키를 연결해 주세요.':'현재 화면에 렌더링된 댓글만 순서대로 추천합니다.'}><Sparkles size={15}/> 현재 표시된 {visibleWaitingThreads.length}개 순차 AI 추천</Button>
+      </div>
+    </div>
+    <div className="thread-list">{visibleWaitingThreads.map(th=><ThreadCard key={th.id} ref={instance=>{if(instance)aiCardRefs.current.set(th.id,instance);else aiCardRefs.current.delete(th.id)}} thread={th} video={allVideoMap.get(th.videoId)} onSubmitted={handleSubmitted}/>)}</div>
     {!filteredThreads.length&&<Empty text={t.sync.working?'답글 대기 댓글을 확인하는 중입니다.':'현재 조건에 맞는 답글 대기 댓글이 없습니다.'}/>}{filteredThreads.length>visibleThreads&&<div className="load-more"><Button variant="outline" onClick={()=>setVisibleThreads(s=>s+20)}>댓글 20개 더 보기</Button></div>}</>}
   {selected&&<div className="panel-shade" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}><section className="detail-panel" style={{'--panel-width':`${width}px`} as React.CSSProperties}><div className="resize-handle" title="드래그하여 크기 조절" onMouseDown={e=>{e.preventDefault();resizing.current=true;document.body.classList.add('resizing')}}/><div className="panel-head"><div className="min-w-0"><strong>영상 댓글</strong><p className="truncate muted text-xs">{selectedVideo?.title||selected}</p></div><Button variant="ghost" size="icon" aria-label="닫기" onClick={()=>setSelected(null)}><X/></Button></div><div className="panel-filter">{([{id:'waiting',text:'답글 대기'},{id:'completed',text:'답글 완료'},{id:'all',text:'전체'}] as const).map(f=><button key={f.id} className={videoFilter===f.id?'chip active':'chip'} onClick={()=>setVideoFilter(f.id)}>{f.text}</button>)}<Button variant="ghost" size="sm" className="ml-auto" onClick={()=>void t.refreshVideo(selected)}><RefreshCw size={14}/> 새로고침</Button></div><div className="panel-body"><div className="panel-caption">댓글 {selectedThreads.length}건 {t.sync.threadsDone?'':'· 수집 진행 중'}</div>{selectedThreads.map(th=><ThreadCard key={th.id} thread={th} video={selectedVideo} onSubmitted={handleSubmitted}/>)}{!selectedThreads.length&&<Empty text="표시할 댓글이 없습니다."/>}</div></section></div>}
   {toast&&<div className="toast" role="status"><MessageCircle size={18}/>{toast}<button onClick={()=>setToast('')}><X size={14}/></button></div>}

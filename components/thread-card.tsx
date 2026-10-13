@@ -1,10 +1,13 @@
 'use client';
-import React,{useEffect,useRef,useState} from 'react';import {useTracker} from '@/components/tracker-provider';
+import React,{forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react';import {useTracker} from '@/components/tracker-provider';
 import type {Thread,Video,Comment,AiResult} from '@/lib/types';import {threadStatus,findExamples} from '@/lib/thread-logic';import {api,dateLabel} from '@/lib/utils';import {draftKey,historyKey,storageDelete,storageGet,storageSet,saveAiHistory} from '@/lib/client-store';
 import {Badge} from '@/components/ui/badge';import {Button} from '@/components/ui/button';import {Input} from '@/components/ui/input';import {Textarea} from '@/components/ui/textarea';
 import {Sparkles,RefreshCw,Send,ChevronDown,ChevronUp,ExternalLink,Trash2,Pencil,Check,RotateCcw} from 'lucide-react';
 let concurrentAi=0;
-export function ThreadCard({thread,video,onSubmitted}:{thread:Thread;video?:Video;onSubmitted?:()=>void}){
+export type AiGenerationStatus='created'|'skipped'|'failed';
+export type ThreadCardHandle={generate:(skipExisting?:boolean)=>Promise<AiGenerationStatus>};
+type ThreadCardProps={thread:Thread;video?:Video;onSubmitted?:()=>void};
+export const ThreadCard=forwardRef<ThreadCardHandle,ThreadCardProps>(function ThreadCard({thread,video,onSubmitted},ref){
  const tracker=useTracker();const owner=tracker.channel?.id||'';const current=threadStatus(thread,owner);
  const [draft,setDraft]=useState('');const draftRef=useRef('');const [history,setHistory]=useState<AiResult[]>([]);const [generation,setGeneration]=useState<AiResult|null>(null);const [feedback,setFeedback]=useState('');const [aiBusy,setAiBusy]=useState(false);const [sending,setSending]=useState(false);const [error,setError]=useState('');const [showReplies,setShowReplies]=useState(false);const [editing,setEditing]=useState<string|null>(null);const [editText,setEditText]=useState('');const [doneMessage,setDoneMessage]=useState('');
  const [confirmSetting]=useState(()=>typeof window==='undefined'?true:localStorage.getItem('ytct:confirm')!=='false');
@@ -12,12 +15,31 @@ export function ThreadCard({thread,video,onSubmitted}:{thread:Thread;video?:Vide
  const updateDraft=(text:string)=>{draftRef.current=text;setDraft(text);void storageSet(draftKey(owner,thread.id),text)};
  const videoUrl=video?`https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`:'';
  const commentUrl=`https://www.youtube.com/watch?v=${encodeURIComponent(thread.videoId)}&lc=${encodeURIComponent(thread.id)}`;
- const aiGenerate=async()=>{if(aiBusy||concurrentAi>=2){setError('AI 답글은 최대 2개까지 동시에 생성할 수 있습니다.');return}concurrentAi++;setAiBusy(true);setError('');const originalDraft=draftRef.current;
-  try{const model=localStorage.getItem('ytct:model')||tracker.status?.defaultModel||'gpt-4.1-mini';const instructions=localStorage.getItem('ytct:prompt')||'';
+ const aiGenerate=async(skipExisting=false):Promise<AiGenerationStatus>=>{
+  // Check persisted results too, in case the component has only just mounted.
+  if(skipExisting){
+   if(generation)return 'skipped';
+   const saved=await storageGet<AiResult[]>(historyKey(owner,thread.id));
+   if(saved?.length)return 'skipped';
+  }
+  if(aiBusy||concurrentAi>=2){setError('AI 답글은 최대 2개까지 동시에 생성할 수 있습니다.');return 'failed'}
+  concurrentAi++;setAiBusy(true);setError('');const originalDraft=draftRef.current;
+  try{
+   const model=localStorage.getItem('ytct:model')||tracker.status?.defaultModel||'gpt-4.1-mini';
+   const instructions=localStorage.getItem('ytct:prompt')||'';
    const examples=findExamples(tracker.threads,owner,thread.videoId,[thread.top.text,...thread.replies.slice(-3).map(r=>r.text)].join(' '));
    const result=await api<AiResult>('/api/ai',{method:'POST',body:JSON.stringify({model,instructions,original:thread.top.text,videoTitle:video?.title||'',videoDescription:video?.description||'',conversation:[thread.top,...thread.replies].map(c=>({speaker:c.authorChannelId===owner?'channel':c.author,text:c.text})),examples,previous:generation?.text||'',feedback})});
-   tracker.recordUsage(result.usage);const next=[...history,result].slice(-3);setHistory(next);setGeneration(result);void saveAiHistory(owner,thread.id,next);if(!originalDraft.trim()&&draftRef.current===originalDraft)updateDraft(result.text);setFeedback('');
-  }catch(e){setError(e instanceof Error?e.message:'AI 응답 오류')}finally{concurrentAi--;setAiBusy(false)}};
+   tracker.recordUsage(result.usage);
+   const next=[...history,result].slice(-3);
+   setHistory(next);setGeneration(result);
+   await saveAiHistory(owner,thread.id,next);
+   if(!originalDraft.trim()&&draftRef.current===originalDraft)updateDraft(result.text);
+   setFeedback('');
+   return 'created';
+  }catch(e){setError(e instanceof Error?e.message:'AI 응답 오류');return 'failed'}
+  finally{concurrentAi--;setAiBusy(false)}
+ };
+ useImperativeHandle(ref,()=>({generate:aiGenerate}));
  const send=async()=>{if(sending||!draft.trim())return;if(confirmSetting&&!window.confirm('이 답글을 YouTube에 등록하시겠습니까?'))return;
   setSending(true);setError('');const lockName=`ytct:reply:${owner}:${thread.id}`;
   try{const post=async()=>{
@@ -36,4 +58,4 @@ export function ThreadCard({thread,video,onSubmitted}:{thread:Thread;video?:Vide
    {generation&&<div className="ai-suggestion"><div className="flex gap-2 items-center justify-between"><strong><Sparkles size={15}/> AI 추천 답글</strong><span className="tiny-info">{generation.usage.model}</span></div><p className="whitespace-pre-wrap">{generation.text}</p><div className="flex justify-between items-center gap-2 flex-wrap"><span className="tiny-info">입력 {generation.usage.inputTokens.toLocaleString()} · 출력 {generation.usage.outputTokens.toLocaleString()} 토큰</span><Button variant="outline" size="sm" onClick={()=>updateDraft(generation.text)}>이 추천 적용</Button></div>{history.length>1&&<div className="flex flex-wrap gap-2 mt-2">{history.map((item,i)=><button key={i} className="history-pill" onClick={()=>setGeneration(item)}><RotateCcw size={11}/> 이전 결과 {i+1}</button>)}</div>}</div>}
    <div className="reply-composer"><label htmlFor={`draft-${thread.id}`}>답글 작성</label><Textarea id={`draft-${thread.id}`} placeholder="답글을 입력하거나 AI 추천을 받아보세요…" value={draft} onChange={e=>updateDraft(e.target.value)}/><div className="flex items-center justify-between gap-2 flex-wrap"><span className="tiny-info">입력 내용 자동 저장</span><div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={aiBusy} onClick={()=>void aiGenerate()}>{aiBusy?<RefreshCw className="animate-spin" size={14}/>:<Sparkles size={14}/>} {generation?'다시 생성':'AI 추천'}</Button><Button size="sm" disabled={sending||!draft.trim()||!thread.canReply||!current.pending} onClick={()=>void send()}>{sending?<RefreshCw size={14} className="animate-spin"/>:<Send size={14}/>} 등록</Button></div></div>{generation&&<div className="mt-3"><label className="text-xs muted" htmlFor={`feedback-${thread.id}`}>다시 생성 시 추가 수정 요청 (선택)</label><Input id={`feedback-${thread.id}`} value={feedback} onChange={e=>setFeedback(e.target.value)} placeholder="예: 더 짧고 친근하게 작성해 줘"/></div>}{error&&<p className="error-text mt-2" role="alert">{error}</p>}{doneMessage&&<p className="success-text mt-2" role="status">{doneMessage}</p>}{!current.pending&&<p className="tiny-info">이 스레드는 답글 완료 상태입니다. 기존 내 답글은 위의 대화 내역에서 수정하거나 삭제할 수 있습니다.</p>}{!thread.canReply&&<p className="error-text">현재 YouTube에서 이 댓글에 답글을 등록할 수 없습니다.</p>}</div>
  </article>;
-}
+});
