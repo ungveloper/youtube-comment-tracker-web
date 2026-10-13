@@ -177,3 +177,71 @@
   .thread-video-thumbnail{flex-basis:92px;width:92px}
   .reply-composer{padding:13px}
 }
+
+/* Sidebar navigation: a single source of truth instead of duplicated tabs / statistic cards. */
+.sidebar-channel{margin:4px 12px 15px;padding:11px;border:1px solid #e7e9ee;border-radius:13px;background:#fafbfc}
+.sidebar-channel .channel-mini{padding:0;margin:0 0 10px;gap:9px}
+.sidebar-channel .channel-copy strong{font-size:14px}
+.channel-settings-pill{display:inline-flex;align-items:center;gap:5px;border:1px solid #e0e3e9;border-radius:7px;background:#fff;color:#626e7e;font-size:13px;font-weight:650;padding:6px 12px;transition:background .15s,color .15s}
+.channel-settings-pill:hover,.channel-settings-pill.active{background:#fff0f1;color:#c82939;border-color:#f2c9ce}
+.sidebar-nav{display:flex;flex-direction:column;gap:19px;padding:9px 12px}
+.sidebar-nav-group{display:flex;flex-direction:column;gap:5px;min-width:0}
+.sidebar-nav-heading{padding:0 12px 5px;font-size:12px;letter-spacing:.04em;font-weight:750;color:#9aa0ac}
+.sidebar-nav .nav-link{gap:9px;padding:12px 11px;min-width:0;font-size:14px;white-space:nowrap}
+.nav-count{margin-left:auto;background:#f1f3f7;border-radius:7px;padding:3px 7px;font-size:12px;font-weight:700;color:#636e7e;font-variant-numeric:tabular-nums}
+.nav-link.selected .nav-count{background:#f9dfe3;color:#bd293b}
+.mobile-settings-link{display:none!important}
+.sidebar-bottom{margin-top:auto;padding:14px 15px;border-top:1px solid #e9eaed}
+.logout-button{display:flex!important;width:100%;justify-content:center!important;gap:8px!important;min-height:39px;border-radius:9px!important;border:1px solid #e3e5e9!important;background:#f9fafb!important;color:#5e6675!important;font-size:14px!important;font-weight:700!important}
+.logout-button:hover{background:#ffedf0!important;color:#c52c3e!important;border-color:#eec5cd!important}
+
+/* Video cards need tangible separation from the gray dashboard background. */
+.video-card{border:1px solid #dce0e7;background:#fff;box-shadow:0 3px 12px rgba(23,37,58,.08);transition:box-shadow .16s,border-color .16s,transform .16s}
+.video-card:hover,.video-card:focus-visible{border-color:#dc7786;box-shadow:0 9px 28px rgba(22,36,57,.16);transform:translateY(-2px)}
+.video-info{background:#fff;border-top:1px solid #edf0f3}
+
+/* The recommendation belongs to the composing workflow. */
+.reply-composer .ai-suggestion{margin:4px 0 0;border-color:#dccde8;background:#fffaff}
+.reply-composer .ai-suggestion p{font-size:16px;line-height:1.8}
+.ai-feedback{display:flex;flex-direction:column;gap:7px;margin:12px 0 17px}
+.ai-feedback label{display:block;font-size:13px;font-weight:650}
+.ai-feedback input{background:#fff}
+.reply-composer .ai-suggestion + .ai-feedback{margin-top:12px}
+.reply-composer textarea{margin-top:7px}
+
+/* More legible comments and reply controls for older operators. */
+.comment-body{font-size:17px;line-height:1.85}
+.comment-identity strong{font-size:15px}
+.comment-identity .tiny-info{font-size:13px}
+.reply-line p{font-size:16px;line-height:1.75}
+.thread-video-info strong{font-size:16px}
+.reply-composer-heading label{font-size:16px}
+.reply-composer textarea{font-size:16px;line-height:1.8}
+.thread-card .text-button{font-size:14px}
+
+/* Wide click/tap target for confirmation settings. */
+.toggle-button{width:100%;min-height:93px;padding:17px 19px;border:1px solid #e0e4eb;border-radius:13px;text-align:left;background:#f9fafc;cursor:pointer;transition:background .15s,border-color .15s;}
+.toggle-button:hover,.toggle-button:focus-visible{background:#f1f5fb;border-color:#aebbd0;outline:none}
+.toggle-button > span:first-child{display:flex;flex-direction:column;gap:7px;flex:1}
+.toggle-description{display:block;line-height:1.55}
+.toggle-track{width:48px;height:27px;flex:none;border-radius:99px;background:#c7ced8;padding:3px;transition:background .15s}
+.toggle-track.on{background:#d72c41}
+.toggle-knob{width:21px;height:21px;display:block;background:white;border-radius:50%;box-shadow:0 1px 4px #0002;transition:transform .15s}
+.toggle-track.on .toggle-knob{transform:translateX(21px)}
+
+@media(max-width:720px){
+ .sidebar{height:68px}
+ .sidebar-nav{display:flex;flex-direction:row;justify-content:flex-start;align-items:center;gap:3px;padding:6px;overflow-x:auto;scrollbar-width:none}
+ .sidebar-nav::-webkit-scrollbar{display:none}
+ .sidebar-nav-group{display:contents}
+ .sidebar-nav-heading{display:none}
+ .sidebar-nav .nav-link{flex:0 0 auto;min-width:0;padding:8px 9px;gap:5px;font-size:12px;flex-direction:column;justify-content:center}
+ .nav-link svg{width:17px;height:17px}
+ .nav-count{position:static;margin-left:0;padding:0px 5px;font-size:10px}
+ .mobile-settings-link{display:flex!important}
+ .sidebar-channel,.sidebar-bottom{display:none!important}
+ .main-area{padding-bottom:75px}
+}
+
+.mobile-logout{display:none;margin-top:18px}
+@media(max-width:720px){.mobile-logout{display:block}}

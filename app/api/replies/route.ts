@@ -25,12 +25,36 @@ export async function POST(req:NextRequest){const denied=await guard(req,true);i
       if(!current.pending)throw new ApiError('이미 답글 처리가 완료된 댓글입니다. 최신 목록을 확인하세요.',409,'already_answered');
       result=await youtube('comments',{part:'snippet'},{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({snippet:{parentId,textOriginal:String(text).trim()}})});
     }else{
-      const existing=await verifyOwnedReply(String(replyId),channel.id);
+      let existing:Awaited<ReturnType<typeof verifyOwnedReply>>;
+      try{existing=await verifyOwnedReply(String(replyId),channel.id);}catch(error){
+        // Idempotent deletion for a stale UI: never assert success until
+        // we verify the parent belongs to our channel and the reply is absent.
+        if(action==='delete'&&error instanceof ApiError&&error.status===404&&typeof parentId==='string'){
+          const parent=await youtube('commentThreads',{part:'snippet',id:parentId});
+          if(parent.items?.[0]?.snippet?.channelId!==channel.id)throw new ApiError('인증 채널의 댓글이 아닙니다.',403,'channel_mismatch');
+          const remaining=await repliesAll(parentId);
+          if(remaining.some(reply=>reply.id===replyId))throw error;
+          return NextResponse.json({ok:true,alreadyRemoved:true,replies:remaining});
+        }
+        throw error;
+      }
       if(action==='update')result=await youtube('comments',{part:'snippet'},{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:replyId,snippet:{textOriginal:String(text).trim()}})});
-      else{await youtube('comments',{id:String(replyId)},{method:'DELETE'});result={deleted:true,id:replyId};}
+      else{
+        try{await youtube('comments',{id:String(replyId)},{method:'DELETE'});}catch(error){
+          // A stale browser tab may point to a reply that was already removed elsewhere.
+          // We verified ownership above, so a subsequent 404 can safely mean success.
+          if(!(error instanceof ApiError&&error.status===404))throw error;
+        }
+        result={deleted:true,id:replyId};
+      }
       key=existing.parentId||key;
     }
-    const actualParent=String(parentId||result?.snippet?.parentId||'');const replies=actualParent?await repliesAll(actualParent):undefined;
-    return NextResponse.json({ok:true,reply:result?.id?{id:result.id}:result,replies});
+    const actualParent=String(parentId||result?.snippet?.parentId||'');
+    // The mutation has already succeeded. A failed post-write read must not report
+    // the successful delete/update as a failed mutation and cause duplicate retries.
+    let replies;
+    let refreshRequired=false;
+    if(actualParent){try{replies=await repliesAll(actualParent);}catch{refreshRequired=true;}}
+    return NextResponse.json({ok:true,reply:result?.id?{id:result.id}:result,replies,refreshRequired});
   }catch(e){const x=safeError(e);return NextResponse.json({error:x.error,code:x.code},{status:x.status})}finally{if(key)locks.delete(key)}
 }
