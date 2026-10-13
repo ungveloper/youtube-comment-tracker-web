@@ -1,0 +1,3 @@
+import {NextResponse} from 'next/server';
+import {authenticated,configured} from '@/lib/auth';
+export async function GET(){const authorized=await authenticated();if(!authorized)return NextResponse.json({authorized:false,configured:configured()},{status:401});const allowed=(process.env.OPENAI_ALLOWED_MODELS||process.env.OPENAI_MODEL||'gpt-4.1-mini').split(',').map(s=>s.trim()).filter(Boolean);return NextResponse.json({authorized:true,configured:true,youtubeReady:Boolean(process.env.YOUTUBE_CLIENT_ID&&process.env.YOUTUBE_CLIENT_SECRET&&process.env.YOUTUBE_REFRESH_TOKEN),aiReady:Boolean(process.env.OPENAI_API_KEY),defaultModel:process.env.OPENAI_MODEL||allowed[0],allowedModels:allowed});}

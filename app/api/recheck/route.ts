@@ -1,0 +1,2 @@
+import {NextRequest,NextResponse} from 'next/server';import {guard} from '@/lib/auth';import {ownChannel,recheckThreads,safeError} from '@/lib/youtube';
+export async function GET(req:NextRequest){const denied=await guard(req);if(denied)return denied;try{const ids=(req.nextUrl.searchParams.get('ids')||'').split(',').filter(Boolean);return NextResponse.json(await recheckThreads(await ownChannel(),ids))}catch(e){const x=safeError(e);return NextResponse.json({error:x.error,code:x.code},{status:x.status})}}

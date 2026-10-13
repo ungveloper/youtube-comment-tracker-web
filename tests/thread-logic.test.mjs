@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {threadStatus,stats,findExamples,searchThreads} from '../lib/thread-logic.mjs';
+const own='channel-123', guest='viewer';
+const make=(id,time,author=guest,text='hello')=>({id,authorChannelId:author,author:'name',text,publishedAt:`2026-01-01T00:${String(time).padStart(2,'0')}:00Z`});
+const mk=(replies=[])=>({id:'t1',videoId:'v1',top:make('t1',0,guest,'surgery pain?'),replies});
+test('No channel reply means pending even with other viewers',()=>assert.equal(threadStatus(mk([make('r1',1)]),own).pending,true));
+test('Own answer resolves thread',()=>assert.deepEqual(threadStatus(mk([make('r1',1,own)]),own).pending,false));
+test('New external followup after own reply reopens exactly one thread',()=>{const t=mk([make('r1',1,own),make('r2',2),make('r3',3)]);assert.equal(threadStatus(t,own).newReplies,2);assert.equal(stats([{id:'v1'}],[t],own).pendingThreads,1)});
+test('Own latest answer closes pending again',()=>assert.equal(threadStatus(mk([make('r1',1,own),make('r2',2),make('r3',3,own)]),own).pending,false));
+test('Author of original owns thread: never queue',()=>assert.equal(threadStatus({...mk(),top:make('t1',0,own)},own).pending,false));
+test('Similar answer extraction prioritizes channel answer and returns no fabricated examples',()=>{const s=findExamples([mk([make('r1',1,own,'Thanks!')])],own,'v1','pain surgery',20);assert.equal(s.length,1);assert.equal(s[0].answer,'Thanks!')});
+test('Search matches reply text, author and video title',()=>{assert.equal(searchThreads([mk([make('r2',2,guest,'followup')])],'followup',[{id:'v1',title:'test'}]).length,1);assert.equal(searchThreads([mk()],'TREATMENT',[{id:'v1',title:'Treatment'}]).length,1)});
