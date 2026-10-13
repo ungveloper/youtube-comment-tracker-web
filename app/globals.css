@@ -8,12 +8,7 @@
 .thread-list{width:100%;max-width:none}
 .settings-content{max-width:none;min-width:0}
 .searchbox{max-width:620px}
-/* Branded sidebar and the authenticated channel's actual YouTube avatar. */
-.sidebar-brand{padding:23px 17px;gap:10px;font-size:16px}
-.sidebar-brand .logo-mark{height:38px;width:38px;flex:none}
-.brand-copy{min-width:0;line-height:1.4}
-.brand-name{display:block;overflow-wrap:anywhere;font-size:16px}
-.sidebar-brand small{line-height:1.35}
+/* Authenticated channel identity and navigation. */
 .channel-mini{padding:12px 7px;gap:10px}
 .channel-avatar{width:40px;height:40px;border-radius:50%;object-fit:cover;flex:none;background:#eef0f3}
 .channel-copy{min-width:0;flex:1}
@@ -179,7 +174,7 @@
 }
 
 /* Sidebar navigation: a single source of truth instead of duplicated tabs / statistic cards. */
-.sidebar-channel{margin:4px 12px 15px;padding:11px;border:1px solid #e7e9ee;border-radius:13px;background:#fafbfc}
+.sidebar-channel{margin:20px 12px 18px;padding:11px;border:1px solid #e7e9ee;border-radius:13px;background:#fafbfc}
 .sidebar-channel .channel-mini{padding:0;margin:0 0 10px;gap:9px}
 .sidebar-channel .channel-copy strong{font-size:14px}
 .channel-settings-pill{display:inline-flex;align-items:center;gap:5px;border:1px solid #e0e3e9;border-radius:7px;background:#fff;color:#626e7e;font-size:13px;font-weight:650;padding:6px 12px;transition:background .15s,color .15s}
@@ -203,10 +198,9 @@
 /* The recommendation belongs to the composing workflow. */
 .reply-composer .ai-suggestion{margin:4px 0 0;border-color:#dccde8;background:#fffaff}
 .reply-composer .ai-suggestion p{font-size:16px;line-height:1.8}
-.ai-feedback{display:flex;flex-direction:column;gap:7px;margin:12px 0 17px}
+.ai-feedback{display:flex;flex-direction:column;gap:9px;margin:16px 0 0;padding-top:14px;border-top:1px solid #eaddea}
 .ai-feedback label{display:block;font-size:13px;font-weight:650}
 .ai-feedback input{background:#fff}
-.reply-composer .ai-suggestion + .ai-feedback{margin-top:12px}
 .reply-composer textarea{margin-top:7px}
 
 /* More legible comments and reply controls for older operators. */
