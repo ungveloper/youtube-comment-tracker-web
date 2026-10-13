@@ -239,3 +239,15 @@
 
 .mobile-logout{display:none;margin-top:18px}
 @media(max-width:720px){.mobile-logout{display:block}}
+
+/* An actionable notification navigates to its original comment, not just the list. */
+.toast-interactive{padding:5px 8px 5px 6px;border:1px solid #677d9e;max-width:min(490px,calc(100vw - 30px));}
+.toast-main{display:flex;align-items:center;gap:11px;text-align:left;line-height:1.5;min-width:0;flex:1;padding:10px 9px;color:inherit;background:none;border:0;font-size:inherit;}
+.toast-main span{min-width:0;flex:1;}
+button.toast-main{border-radius:9px;cursor:pointer;}
+button.toast-main:hover,button.toast-main:focus-visible{background:#3d4558;outline:2px solid #9bbcf7;outline-offset:-2px;}
+.toast button.toast-dismiss{border:0;color:inherit;background:transparent;margin:0;display:grid;place-items:center;padding:7px;border-radius:7px;}
+.toast button.toast-dismiss:hover{background:#4b5265;}
+.thread-card.focused-thread{outline:3px solid #5f87fa;outline-offset:3px;scroll-margin-top:100px;box-shadow:0 0 0 6px rgba(79,126,238,.13);}
+
+.toast button.toast-main{margin-left:0;}

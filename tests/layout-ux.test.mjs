@@ -19,7 +19,7 @@ test('Search is structurally separate from a grouped set of filters',()=>{
 test('Bulk sequential AI action is visually primary but retains safeguards',()=>{
  assert.match(dashboard,/className="bulk-ai-primary"/);
  assert.match(dashboard,/disabled=\{Boolean\(bulkState\?\.running\)/);
- assert.match(dashboard,/ids=visibleBatch\(filteredThreads,visibleThreads\)/);
+ assert.match(dashboard,/ids=visibleBatch\(orderedThreads,visibleThreads\)/);
  assert.match(css,/\.bulk-ai-toolbar \.bulk-ai-primary\s*\{[^}]*background:#d72c41/);
 });
 
