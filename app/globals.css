@@ -196,33 +196,25 @@
 .video-card:hover,.video-card:focus-visible{border-color:#dc7786;box-shadow:0 9px 28px rgba(22,36,57,.16);transform:translateY(-2px)}
 .video-info{background:#fff;border-top:1px solid #edf0f3}
 
-/* Pending reply counts take priority over secondary video metadata. */
+/* Video pending count: a single consistent 14px label on all screen sizes. */
 .video-footer .video-pending-badge{
   display:inline-flex;
-  align-items:baseline;
-  gap:4px;
+  align-items:center;
   flex-shrink:0;
-  padding:7px 10px;
+  padding:6px 9px;
   border:1px solid #f6c5a3;
   border-radius:9px;
   background:#fff0e5;
   color:#a94310;
   font-size:14px;
   font-weight:750;
-  line-height:1.15;
-  box-shadow:0 1px 2px rgba(153,74,22,.09);
-}
-.video-footer .video-pending-number{
-  font-size:20px;
-  font-weight:850;
-  letter-spacing:-.5px;
-  color:#b83e05;
+  line-height:1.25;
   font-variant-numeric:tabular-nums;
+  box-shadow:0 1px 2px rgba(153,74,22,.09);
 }
 .video-footer .video-pending-empty{font-size:12px;color:#7d8794}
 @media(max-width:480px){
-  .video-footer .video-pending-badge{font-size:13px;padding:6px 8px}
-  .video-footer .video-pending-number{font-size:18px}
+  .video-footer .video-pending-badge{font-size:14px;padding:6px 8px}
 }
 
 /* The recommendation belongs to the composing workflow. */
