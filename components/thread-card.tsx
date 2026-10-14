@@ -16,10 +16,10 @@ function CommentAvatar({src,name}:{src:string;name:string}){
 }
 export type AiGenerationStatus='created'|'skipped'|'failed';
 export type ThreadCardHandle={generate:(skipExisting?:boolean)=>Promise<AiGenerationStatus>};
-type ThreadCardProps={thread:Thread;video?:Video;hideVideoInfo?:boolean;onSubmitted?:()=>void;expandRepliesByDefault?:boolean;focused?:boolean};
-export const ThreadCard=forwardRef<ThreadCardHandle,ThreadCardProps>(function ThreadCard({thread,video,hideVideoInfo=false,onSubmitted,expandRepliesByDefault=false,focused=false},ref){
+type ThreadCardProps={thread:Thread;video?:Video;hideVideoInfo?:boolean;onSubmitted?:()=>void;focused?:boolean};
+export const ThreadCard=forwardRef<ThreadCardHandle,ThreadCardProps>(function ThreadCard({thread,video,hideVideoInfo=false,onSubmitted,focused=false},ref){
  const tracker=useTracker();const owner=tracker.channel?.id||'';const current=threadStatus(thread,owner);
- const [draft,setDraft]=useState('');const draftRef=useRef('');const [history,setHistory]=useState<AiResult[]>([]);const [generation,setGeneration]=useState<AiResult|null>(null);const [feedback,setFeedback]=useState('');const [aiBusy,setAiBusy]=useState(false);const [sending,setSending]=useState(false);const [error,setError]=useState('');const [showReplies,setShowReplies]=useState(expandRepliesByDefault);const [editing,setEditing]=useState<string|null>(null);const [editText,setEditText]=useState('');const [doneMessage,setDoneMessage]=useState('');
+ const [draft,setDraft]=useState('');const draftRef=useRef('');const [history,setHistory]=useState<AiResult[]>([]);const [generation,setGeneration]=useState<AiResult|null>(null);const [feedback,setFeedback]=useState('');const [aiBusy,setAiBusy]=useState(false);const [sending,setSending]=useState(false);const [error,setError]=useState('');const [showReplies,setShowReplies]=useState(true);const [editing,setEditing]=useState<string|null>(null);const [editText,setEditText]=useState('');const [doneMessage,setDoneMessage]=useState('');
  const [confirmSetting]=useState(()=>typeof window==='undefined'?true:localStorage.getItem('ytct:confirm')!=='false');
  useEffect(()=>{let live=true;(async()=>{const saved=await storageGet<string>(draftKey(owner,thread.id));const past=await storageGet<AiResult[]>(historyKey(owner,thread.id));if(live){setDraft(saved||'');draftRef.current=saved||'';setHistory(past||[]);setGeneration(past?.at(-1)||null)}})();return()=>{live=false}},[owner,thread.id]);
  const updateDraft=(text:string)=>{draftRef.current=text;setDraft(text);void storageSet(draftKey(owner,thread.id),text)};
