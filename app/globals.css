@@ -251,3 +251,6 @@ button.toast-main:hover,button.toast-main:focus-visible{background:#3d4558;outli
 .thread-card.focused-thread{outline:3px solid #5f87fa;outline-offset:3px;scroll-margin-top:100px;box-shadow:0 0 0 6px rgba(79,126,238,.13);}
 
 .toast button.toast-main{margin-left:0;}
+
+/* Split the notification into sentences without splitting its clickable target. */
+.toast-message{white-space:pre-line;line-height:1.65;overflow-wrap:anywhere}

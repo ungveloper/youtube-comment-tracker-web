@@ -16,7 +16,7 @@ test('pending lists precede history, links preserve URLs and counters',()=>{
  const order=['답글 대기</span>','href="/"','href="/unanswered"','히스토리</span>','href="/videos"','href="/answered"'];
  let position=-1;
  for(const token of order){const next=shell.indexOf(token,position+1);assert.ok(next>position,`Expected ${token} in nav order`);position=next;}
- for(const label of ['댓글별 보기','영상별 보기','전체 영상 보기','내 답글 보기'])assert.match(shell,new RegExp(label));
+ for(const label of ['댓글별 보기','영상별 보기','전체 영상 보기','전체 댓글 보기'])assert.match(shell,new RegExp(label));
  for(const count of ['counts.pendingThreads','counts.pendingVideos','counts.videos','hasChannelReply'])assert.ok(shell.includes(count));
  assert.match(shell,/ytct:lastView/);
 });
