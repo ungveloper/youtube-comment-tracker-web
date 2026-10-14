@@ -175,10 +175,11 @@
 
 /* Sidebar navigation: a single source of truth instead of duplicated tabs / statistic cards. */
 .sidebar-channel{margin:20px 12px 18px;padding:11px;border:1px solid #e7e9ee;border-radius:13px;background:#fafbfc}
-.sidebar-channel .channel-mini{padding:0;margin:0 0 10px;gap:9px}
+.sidebar-channel .channel-mini{padding:0;margin:0;gap:9px}
 .sidebar-channel .channel-copy strong{font-size:14px}
-.channel-settings-pill{display:inline-flex;align-items:center;gap:5px;border:1px solid #e0e3e9;border-radius:7px;background:#fff;color:#626e7e;font-size:13px;font-weight:650;padding:6px 12px;transition:background .15s,color .15s}
+.channel-settings-pill{display:inline-grid;place-items:center;flex:none;margin-left:auto;width:36px;height:36px;border:1px solid #e0e3e9;border-radius:10px;background:#fff;color:#626e7e;transition:background .15s,color .15s,border-color .15s}
 .channel-settings-pill:hover,.channel-settings-pill.active{background:#fff0f1;color:#c82939;border-color:#f2c9ce}
+.channel-settings-pill:focus-visible{outline:2px solid #d72f36;outline-offset:2px}
 .sidebar-nav{display:flex;flex-direction:column;gap:19px;padding:9px 12px}
 .sidebar-nav-group{display:flex;flex-direction:column;gap:5px;min-width:0}
 .sidebar-nav-heading{padding:0 12px 5px;font-size:12px;letter-spacing:.04em;font-weight:750;color:#9aa0ac}
