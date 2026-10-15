@@ -10,7 +10,7 @@ test('Channel settings uses a single icon link in the former status icon positio
   const shell = read('components/shell.tsx');
   const css = read('app/globals.css');
   const profile = shell.slice(shell.indexOf('className="sidebar-channel"'), shell.indexOf('<nav className="sidebar-nav"'));
-  assert.match(profile, /<Link href="\/settings"[^>]*aria-label="설정"[^>]*><Settings size=\{18\} aria-hidden="true"\/><\/Link>/);
+  assert.match(profile, /<Link href="\/settings"[^>]*aria-label=\{route===.*?[^>]*onClick=\{onSettingsClick\}><Settings size=\{18\} aria-hidden="true"\/><\/Link>/);
   assert.doesNotMatch(profile, /<CheckCircle2/);
   assert.doesNotMatch(profile, /<Settings[^>]*\/> 설정/);
   assert.match(css, /\.channel-settings-pill\{[^}]*margin-left:auto;[^}]*width:36px;height:36px/);

@@ -1,6 +1,6 @@
 import type {Thread,Video,AiResult} from './types';
 const DB='ytct-v1';const STORE='records';const MAX_AGE=30*24*60*60*1000;
-export type Snapshot={videos:Video[];threads:Thread[];lastSynced:number};
+export type Snapshot={videos:Video[];threads:Thread[];lastSynced:number;lastFullSynced?:number};
 let dbPromise:Promise<IDBDatabase>|undefined;
 function db(){if(typeof indexedDB==='undefined')return Promise.reject(new Error('IndexedDB unavailable'));return dbPromise??=new Promise((resolve,reject)=>{const req=indexedDB.open(DB,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE)};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});}
 export async function storageGet<T>(key:string):Promise<T|undefined>{try{const conn=await db();return await new Promise((resolve,reject)=>{const tx=conn.transaction(STORE,'readonly');const request=tx.objectStore(STORE).get(key);request.onsuccess=()=>resolve(request.result as T|undefined);request.onerror=()=>reject(request.error)})}catch{return undefined}}

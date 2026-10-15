@@ -26,14 +26,20 @@ export async function youtube(path:string,params:Record<string,string|number|und
   return json;
 }
 export function safeError(error:unknown){if(error instanceof ApiError)return {error:error.message,code:error.code,status:error.status};return {error:'요청을 처리하지 못했습니다. 잠시 후 다시 시도하세요.',code:'internal_error',status:500};}
+// A full import calls ownChannel for every page; avoid repeated channels.list quota charges.
+// Cache is process-local and keyed to the configured ID (not a cross-user credential cache).
+let ownChannelCache:{expectedId:string;channel:Channel;expiresAt:number}|undefined;
 export async function ownChannel():Promise<Channel>{
   const expectedId=process.env.YOUTUBE_CHANNEL_ID?.trim();
   if(!expectedId)throw new ApiError('서버 환경변수 YOUTUBE_CHANNEL_ID를 설정해 주세요.',503,'channel_id_missing');
+  if(ownChannelCache?.expectedId===expectedId&&ownChannelCache.expiresAt>Date.now())return ownChannelCache.channel;
   const json=await youtube('channels',{part:'snippet,contentDetails,statistics',mine:'true',maxResults:50});
   const items=json.items||[];
   const item=items.find((it:any)=>it.id===expectedId);
   if(!item)throw new ApiError('OAuth 채널과 YOUTUBE_CHANNEL_ID가 일치하지 않습니다.',403,'channel_mismatch');
-  return {id:item.id,title:item.snippet?.title||'YouTube Channel',avatar:item.snippet?.thumbnails?.high?.url||item.snippet?.thumbnails?.medium?.url||item.snippet?.thumbnails?.default?.url||'',videoCount:Number(item.statistics?.videoCount||0),uploadsId:item.contentDetails?.relatedPlaylists?.uploads||''};
+  const channel={id:item.id,title:item.snippet?.title||'YouTube Channel',avatar:item.snippet?.thumbnails?.high?.url||item.snippet?.thumbnails?.medium?.url||item.snippet?.thumbnails?.default?.url||'',videoCount:Number(item.statistics?.videoCount||0),uploadsId:item.contentDetails?.relatedPlaylists?.uploads||''};
+  ownChannelCache={expectedId,channel,expiresAt:Date.now()+5*60*1000};
+  return channel;
 }
 export function extractChannelInput(input:string){
   const raw=input.trim();if(/^UC[\w-]{22}$/.test(raw))return {kind:'id',value:raw};
