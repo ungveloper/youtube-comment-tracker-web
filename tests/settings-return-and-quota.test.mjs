@@ -15,7 +15,7 @@ test('clicking the active gear returns to the last content screen, not browser h
 
 test('mobile settings menu shares the return behavior',()=>{
  const shell=read('components/shell.tsx');
- assert.match(shell,/className=\{route==='\/settings'\?'nav-link mobile-settings-link selected':/);
+ assert.match(shell,/className=\{route==='\/settings'\?'mobile-topbar-settings active':/);
  assert.match(shell,/onClick=\{onSettingsClick\}><Settings size=\{18\}/);
 });
 

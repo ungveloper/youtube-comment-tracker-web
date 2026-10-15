@@ -284,3 +284,22 @@ button.toast-main:hover,button.toast-main:focus-visible{background:#3d4558;outli
 .moderation-icon-button:focus-visible{outline:3px solid #faadb4;outline-offset:2px}
 .moderation-icon-button:disabled{cursor:not-allowed;opacity:.5}
 .reply-heading>.moderation-icon-button{min-width:29px;min-height:29px;margin-left:4px}
+
+/* Mobile: four navigation destinations, with settings beside refresh in the top bar. */
+.mobile-topbar-settings{display:none}
+@media(max-width:720px){
+ .mobile-topbar-settings{display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;border:1px solid #e0e3e9;border-radius:10px;background:#fff;color:#626e7e;transition:background .15s,color .15s,border-color .15s}
+ .mobile-topbar-settings:hover,.mobile-topbar-settings.active{background:#fff0f1;color:#c82939;border-color:#f2c9ce}
+ .mobile-topbar-settings:focus-visible{outline:2px solid #d72f36;outline-offset:2px}
+ .topbar-actions{gap:8px;flex-shrink:0}
+ .mobile-brand{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .mobile-brand svg{flex:none}
+ .sidebar-nav{justify-content:space-around;overflow-x:hidden;gap:2px;padding:6px 3px}
+ .sidebar-nav .nav-link{flex:1 1 0;min-width:0;padding:8px 2px;text-align:center;white-space:nowrap}
+}
+@media(max-width:380px){
+ .topbar{padding:0 10px}
+ .mobile-brand{font-size:13px;gap:5px;letter-spacing:-.35px}
+ .topbar-actions{gap:6px}
+ .sidebar-nav .nav-link{font-size:11px}
+}
