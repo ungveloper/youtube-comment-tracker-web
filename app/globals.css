@@ -276,3 +276,11 @@ button.toast-main:hover,button.toast-main:focus-visible{background:#3d4558;outli
 
 /* Split the notification into sentences without splitting its clickable target. */
 .toast-message{white-space:pre-line;line-height:1.65;overflow-wrap:anywhere}
+
+/* Channel moderation action: accessible icon-only delete/hide control. */
+.comment-identity-actions{display:flex;align-items:center;gap:12px;margin-left:auto;flex:none}
+.moderation-icon-button{display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;border:1px solid #f5c4c4;border-radius:9px;background:#fff5f5;color:#b42332;cursor:pointer;flex:none;transition:background .15s,border-color .15s}
+.moderation-icon-button:hover{background:#ffe2e2;border-color:#e39b9b}
+.moderation-icon-button:focus-visible{outline:3px solid #faadb4;outline-offset:2px}
+.moderation-icon-button:disabled{cursor:not-allowed;opacity:.5}
+.reply-heading>.moderation-icon-button{min-width:29px;min-height:29px;margin-left:4px}
