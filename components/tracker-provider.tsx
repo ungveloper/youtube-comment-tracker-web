@@ -6,6 +6,7 @@ import {api} from '@/lib/utils';
 import {cacheKey,clearDrafts,loadSnapshot,storageDelete,storageSet} from '@/lib/client-store';
 import {stats} from '@/lib/thread-logic';
 import {removeModerated,withoutModerated} from '@/lib/moderation-state.mjs';
+import {hasFreshViewerActivity} from '@/lib/comment-freshness.mjs';
 type Status={authorized:boolean;configured:boolean;youtubeReady?:boolean;aiReady?:boolean;defaultModel?:string;allowedModels?:string[]};
 type SyncState={phase:string;videosFetched:number;threadsFetched:number;videosDone:boolean;threadsDone:boolean;working:boolean;quota:number;lastRun?:number};
 type TrackerContextType={status:Status|null;booting:boolean;channel:Channel|null;connected:boolean;connecting:boolean;videos:Video[];threads:Thread[];sync:SyncState;error:string;newIds:Set<string>;sessionUsage:Usage&{calls:number};login:(password:string)=>Promise<void>;logout:()=>Promise<void>;retryChannel:()=>Promise<void>;refresh:()=>Promise<void>;refreshVideo:(videoId:string)=>Promise<void>;upsertThread:(threadId:string,replies:Thread['replies'])=>void;moderateComment:(commentId:string,parentId?:string)=>void;clearCache:()=>Promise<void>;deleteDrafts:()=>Promise<void>;recordUsage:(u:Usage)=>void;markSeen:(id:string)=>void;};
@@ -14,7 +15,8 @@ const TrackerContext=createContext<TrackerContextType|null>(null);
 const cacheDelay=750;
 // Active-tab YouTube refresh cadence; initial sync and manual refresh remain immediate.
 const AUTO_SYNC_INTERVAL_MS=5*60*1000;
-// Reuse a recent complete snapshot in newly opened tabs; foreground checks stay at 5 minutes.
+// Reuse a recent complete snapshot, but check the latest page on every new tab.
+// A cache miss alone must never be presented as new user activity.
 const FULL_SYNC_REUSE_MS=60*60*1000;
 const MODERATION_HIDE_MS=30*24*60*60*1000;
 function moderationKey(channelId:string){return `ytct:moderated:${channelId}`;}
@@ -28,10 +30,10 @@ export function TrackerProvider({children}:{children:React.ReactNode}){
   // Cache restoration is asynchronous. A real state transition is needed before starting the initial sync.
   const [hydratedChannelId,setHydratedChannelId]=useState('');
   const channelRef=useRef<Channel|null>(null);const connectedRef=useRef(false);const syncing=useRef(false);const started=useRef(false);const baseline=useRef(false);
-  const hiddenModerated=useRef<Map<string,number>>(new Map());const currentThreads=useRef<Thread[]>([]);const currentVideos=useRef<Video[]>([]);const lastVerified=useRef(0);const lastFullVerified=useRef(0);const shouldFullSync=useRef(true);const roundRobin=useRef(0);const pauseUntil=useRef(0);const clearedCache=useRef(false);const channelToken=useRef(0);
+  const hiddenModerated=useRef<Map<string,number>>(new Map());const currentThreads=useRef<Thread[]>([]);const currentVideos=useRef<Video[]>([]);const lastVerified=useRef(0);const firstForegroundCheck=useRef(false);const checkingRecent=useRef(false);const lastFullVerified=useRef(0);const shouldFullSync=useRef(true);const roundRobin=useRef(0);const pauseUntil=useRef(0);const clearedCache=useRef(false);const channelToken=useRef(0);
   const setVideosSafe=useCallback((updater:(prev:Video[])=>Video[])=>{const next=updater(currentVideos.current);currentVideos.current=next;setVideos(next)},[]);
   const setThreadsSafe=useCallback((updater:(prev:Thread[])=>Thread[])=>{const next=updater(currentThreads.current);currentThreads.current=next;setThreads(next)},[]);
-  const mergeThreads=useCallback((items:Thread[],notify=false)=>{const hidden=new Set(hiddenModerated.current.keys());items=withoutModerated(items,hidden);const existing=new Map(withoutModerated(currentThreads.current,hidden).map(t=>[t.id,t]));const newly:string[]=[];for(const item of items){const previous=existing.get(item.id);if(notify&&baseline.current){if(!previous)newly.push(item.id);else {const oldReplies=new Set(previous.replies.map(r=>r.id));if(item.replies.some(r=>!oldReplies.has(r.id)&&r.authorChannelId!==channelRef.current?.id))newly.push(item.id)}}existing.set(item.id,item)}setThreadsSafe(()=>[...existing.values()]);if(newly.length)setNewIds(old=>new Set([...old,...newly]));return newly.length},[setThreadsSafe]);
+  const mergeThreads=useCallback((items:Thread[],notify=false)=>{const hidden=new Set(hiddenModerated.current.keys());items=withoutModerated(items,hidden);const existing=new Map(withoutModerated(currentThreads.current,hidden).map(t=>[t.id,t]));const newly:string[]=[];for(const item of items){const previous=existing.get(item.id);if(notify&&baseline.current&&hasFreshViewerActivity(previous,item,channelRef.current?.id||''))newly.push(item.id);existing.set(item.id,item)}setThreadsSafe(()=>[...existing.values()]);if(newly.length)setNewIds(old=>new Set([...old,...newly]));return newly.length},[setThreadsSafe]);
   const mergeVideos=useCallback((items:Video[])=>{const map=new Map(currentVideos.current.map(v=>[v.id,v]));items.forEach(v=>map.set(v.id,v));setVideosSafe(()=>[...map.values()].sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)))},[setVideosSafe]);
   const loadChannel=useCallback(async()=>{const result=await api<{channel:Channel}>('/api/channel');channelRef.current=result.channel;setChannel(result.channel);return result.channel},[]);
   // Channel selection happens only on the server through YOUTUBE_CHANNEL_ID and OAuth.
@@ -67,7 +69,7 @@ export function TrackerProvider({children}:{children:React.ReactNode}){
     await retryChannel();
   };
   const logout=async()=>{await api('/api/session/logout',{method:'POST'});setStatus({authorized:false,configured:true});setConnected(false);setHydratedChannelId('');connectedRef.current=false;channelRef.current=null;setChannel(null);setError('');setVideosSafe(()=>[]);setThreadsSafe(()=>[]);channelToken.current++};
-  useEffect(()=>{if(!connected||!channel)return;const token=++channelToken.current;started.current=false;baseline.current=false;setHydratedChannelId('');(async()=>{const cached=await loadSnapshot(channel.id);if(channelToken.current!==token)return;hiddenModerated.current=readModerated(channel.id);if(cached){setVideosSafe(()=>cached.videos||[]);setThreadsSafe(()=>withoutModerated(cached.threads||[],new Set(hiddenModerated.current.keys())));baseline.current=true;lastVerified.current=cached.lastSynced;lastFullVerified.current=cached.lastFullSynced??cached.lastSynced}else{setVideosSafe(()=>[]);setThreadsSafe(()=>[]);lastVerified.current=0;lastFullVerified.current=0}shouldFullSync.current=!cached||Date.now()-lastFullVerified.current>=FULL_SYNC_REUSE_MS;setSync({...initialSync,videosFetched:cached?.videos.length||0,threadsFetched:cached?.threads.length||0,videosDone:!!cached,threadsDone:!!cached,phase:cached?'저장된 데이터 표시':'대기 중',lastRun:cached?.lastSynced});started.current=true;setHydratedChannelId(channel.id)})();},[channel,connected,setVideosSafe,setThreadsSafe]);
+  useEffect(()=>{if(!connected||!channel)return;const token=++channelToken.current;started.current=false;baseline.current=false;firstForegroundCheck.current=false;checkingRecent.current=false;setHydratedChannelId('');(async()=>{const cached=await loadSnapshot(channel.id);if(channelToken.current!==token)return;hiddenModerated.current=readModerated(channel.id);if(cached){setVideosSafe(()=>cached.videos||[]);setThreadsSafe(()=>withoutModerated(cached.threads||[],new Set(hiddenModerated.current.keys())));baseline.current=true;lastVerified.current=cached.lastSynced;lastFullVerified.current=cached.lastFullSynced??cached.lastSynced}else{setVideosSafe(()=>[]);setThreadsSafe(()=>[]);lastVerified.current=0;lastFullVerified.current=0}shouldFullSync.current=!cached||Date.now()-lastFullVerified.current>=FULL_SYNC_REUSE_MS;setSync({...initialSync,videosFetched:cached?.videos.length||0,threadsFetched:cached?.threads.length||0,videosDone:!!cached,threadsDone:!!cached,phase:cached?'저장된 데이터 표시':'대기 중',lastRun:cached?.lastSynced});started.current=true;setHydratedChannelId(channel.id)})();},[channel,connected,setVideosSafe,setThreadsSafe]);
   useEffect(()=>{if(!connected||!channel||!started.current||clearedCache.current)return;const timer=setTimeout(()=>{void storageSet(cacheKey(channel.id),{videos:currentVideos.current,threads:currentThreads.current,lastSynced:lastVerified.current||Date.now(),lastFullSynced:lastFullVerified.current});queryClient.setQueryData(['videos',channel.id],currentVideos.current);queryClient.setQueryData(['threads',channel.id],currentThreads.current)},cacheDelay);return ()=>clearTimeout(timer)},[channel,connected,queryClient,videos,threads,sync.lastRun,sync.threadsDone]);
   const refresh=useCallback(async()=>{
     const own=channelRef.current;if(!own||!connectedRef.current||syncing.current||document.hidden)return;
@@ -89,7 +91,51 @@ export function TrackerProvider({children}:{children:React.ReactNode}){
     if(!connected||!channel||hydratedChannelId!==channel.id||!started.current||syncing.current||!shouldFullSync.current)return;
     void refresh();
   },[connected,channel,hydratedChannelId,refresh]);
-  useEffect(()=>{const onActive=()=>{if(!started.current||hydratedChannelId!==channelRef.current?.id||document.hidden||!connectedRef.current||Date.now()<pauseUntil.current||syncing.current||lastVerified.current&&Date.now()-lastVerified.current<AUTO_SYNC_INTERVAL_MS)return;if(sync.threadsDone){lastVerified.current=Date.now();void api<ApiPage<Thread>>('/api/threads').then(page=>{mergeThreads(page.items,true);lastVerified.current=Date.now();setSync(s=>({...s,quota:s.quota+(page.quotaUnits||1),lastRun:Date.now()}));const all=currentThreads.current;if(all.length){const ids=Array.from({length:Math.min(10,all.length)},(_,i)=>all[(roundRobin.current+i)%all.length].id);roundRobin.current=(roundRobin.current+ids.length)%all.length;void api<{items:{id:string;replies:Thread['replies']}[];quotaUnits:number}>(`/api/recheck?ids=${encodeURIComponent(ids.join(','))}`).then(p=>{const existing=new Map(currentThreads.current.map(item=>[item.id,item]));const refreshed=p.items.map(item=>{const old=existing.get(item.id);return old?{...old,replies:item.replies,totalReplyCount:item.replies.length,checkedAt:Date.now()}:null}).filter((item):item is Thread=>item!==null);mergeThreads(refreshed,true);lastVerified.current=Date.now();setSync(s=>({...s,quota:s.quota+(p.quotaUnits||1),lastRun:Date.now()}))}).catch(e=>setError(String(e))) }}).catch(e=>setError(String(e)))}else void refresh()};const onVisibility=()=>{if(!document.hidden)onActive()};const timer=setInterval(onActive,AUTO_SYNC_INTERVAL_MS);document.addEventListener('visibilitychange',onVisibility);onActive();return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility)}},[refresh,mergeThreads,sync.threadsDone,hydratedChannelId]);
+  useEffect(()=>{
+    const onActive=()=>{
+      if(!started.current||hydratedChannelId!==channelRef.current?.id||document.hidden||!connectedRef.current||
+         Date.now()<pauseUntil.current||syncing.current||checkingRecent.current)return;
+      // Always check the newest YouTube page once when a new tab opens, even if its
+      // IndexedDB snapshot was just written by another tab. Avoid a full scan here.
+      const enteringTab=!firstForegroundCheck.current;
+      if(!enteringTab&&lastVerified.current&&Date.now()-lastVerified.current<AUTO_SYNC_INTERVAL_MS)return;
+      firstForegroundCheck.current=true;
+      if(!sync.threadsDone){void refresh();return;}
+      checkingRecent.current=true;
+      const check=async()=>{
+        try{
+          const page=await api<ApiPage<Thread>>('/api/threads');
+          if(!connectedRef.current||document.hidden)return;
+          mergeThreads(page.items,true);
+          setSync(s=>({...s,quota:s.quota+(page.quotaUnits||1),lastRun:Date.now()}));
+          // An opening tab checks 3 existing threads; periodic checks rotate through
+          // 10, minimizing requests without missing recent top-level comments.
+          const all=currentThreads.current;
+          if(all.length){
+            const count=Math.min(enteringTab?3:10,all.length);
+            const ids=Array.from({length:count},(_,i)=>all[(roundRobin.current+i)%all.length].id);
+            roundRobin.current=(roundRobin.current+count)%all.length;
+            const p=await api<{items:{id:string;replies:Thread['replies']}[];quotaUnits:number}>(`/api/recheck?ids=${encodeURIComponent(ids.join(','))}`);
+            if(!connectedRef.current||document.hidden)return;
+            const existing=new Map(currentThreads.current.map(item=>[item.id,item]));
+            const refreshed=p.items.map(item=>{const old=existing.get(item.id);return old?{...old,replies:item.replies,totalReplyCount:item.replies.length,checkedAt:Date.now()}:null}).filter((item):item is Thread=>item!==null);
+            mergeThreads(refreshed,true);
+            setSync(s=>({...s,quota:s.quota+(p.quotaUnits||1),lastRun:Date.now()}));
+          }
+          lastVerified.current=Date.now();
+        }catch(e){
+          const message=e instanceof Error?e.message:String(e);
+          setError(message);
+          pauseUntil.current=Date.now()+60*1000;
+        }finally{checkingRecent.current=false;}
+      };
+      void check();
+    };
+    const onVisibility=()=>{if(!document.hidden)onActive()};
+    const timer=setInterval(onActive,AUTO_SYNC_INTERVAL_MS);
+    document.addEventListener('visibilitychange',onVisibility);
+    onActive();return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility)};
+  },[refresh,mergeThreads,sync.threadsDone,hydratedChannelId]);
   const upsertThread=useCallback((threadId:string,replies:Thread['replies'])=>{const cleanReplies=(Array.isArray(replies)?replies:[]).filter(r=>r&&typeof r.id==='string'&&!hiddenModerated.current.has(r.id));setThreadsSafe(old=>withoutModerated(old,new Set(hiddenModerated.current.keys())).map(t=>t.id===threadId?{...t,replies:cleanReplies,totalReplyCount:cleanReplies.length,checkedAt:Date.now()}:t));setNewIds(old=>{const next=new Set(old);next.delete(threadId);return next})},[setThreadsSafe]);
   const moderateComment=useCallback((commentId:string,parentId?:string)=>{
     const id=channelRef.current?.id;if(!id)return;
