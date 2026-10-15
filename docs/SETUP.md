@@ -21,7 +21,7 @@ cp .env.example .env.local
 4. `.env.local`에 `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` 입력.
 5. 로컬 프로젝트 디렉터리에서 `npm run setup:youtube` 실행. 표시된 링크를 브라우저로 열어 계정 승인.
 6. 스크립트는 `YOUTUBE_REFRESH_TOKEN`, `YOUTUBE_CHANNEL_ID`를 `.env.local`에 기록. 서버가 이미 실행 중이었다면 다시 시작.
-7. `npm run dev`로 실행, 앱 접속 비밀번호 입력, 같은 유튜브 채널 URL 또는 @핸들 입력.
+7. `npm run dev`로 실행, 앱 접속 비밀번호 입력. 채널은 `.env.local`의 `YOUTUBE_CHANNEL_ID`를 OAuth 인증 채널과 서버에서 비교해 자동 연결합니다.
 
 > Google OAuth 앱이 외부 + Testing 상태이면 YouTube OAuth 관련 refresh token이 7일 만료될 수 있습니다. 운영 전 동의 화면 게시/검증 상태를 검토하세요. OAuth 앱을 게시하더라도 필요한 Google 검증 요건은 별도로 따릅니다.
 
@@ -55,7 +55,7 @@ npm run dev
 
 ## 6. 실제 운영 검증 체크리스트
 - [ ] 환경변수 설정, 비밀번호 로그인·로그아웃 및 보호된 API 접근 확인
-- [ ] 채널 @핸들 입력 → OAuth 인증된 채널과 일치/불일치 검사
+- [ ] `YOUTUBE_CHANNEL_ID` → OAuth 인증된 채널과 서버에서 일치/불일치 검사
 - [ ] 전체 영상 목록 및 검색, 30개씩 더보기, 정렬 테스트
 - [ ] 전체 스레드 및 과거 대댓글 조회, 20개씩 더보기, 영상별 패널과 정렬
 - [ ] 채널 답글이 없는 스레드 대기로 표시
@@ -69,7 +69,7 @@ npm run dev
 
 ## 문제 해결
 - 401: 사이트 세션 만료 또는 YouTube OAuth Refresh Token 오류. 원인별 메시지를 확인하고 재로그인/재인증.
-- 403: 채널 권한 불일치 또는 할당량/댓글 제한. OAuth 인증 채널과 채널 입력 일치 여부 확인.
+- 403: 채널 권한 불일치 또는 할당량/댓글 제한. OAuth 인증 채널과 `.env.local`의 `YOUTUBE_CHANNEL_ID` 일치 여부 확인.
 - quotaExceeded: Google Cloud > API & Services > Quotas에서 현재 사용량 확인. 불필요한 전체 동기화를 피하세요.
 - 429 AI: 동시에 최대 두 번 요청 가능. 모델·OpenAI 조직 사용 한도 확인.
 - 일부 댓글 미노출: API가 권한 허용한 공개/게시된 댓글만 전달. `commentThreads.replies`는 부분 집합일 수 있어 `comments.list`로 추가 조회.

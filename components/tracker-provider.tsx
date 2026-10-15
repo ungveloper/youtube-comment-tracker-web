@@ -7,14 +7,14 @@ import {cacheKey,clearDrafts,loadSnapshot,storageDelete,storageSet} from '@/lib/
 import {stats} from '@/lib/thread-logic';
 type Status={authorized:boolean;configured:boolean;youtubeReady?:boolean;aiReady?:boolean;defaultModel?:string;allowedModels?:string[]};
 type SyncState={phase:string;videosFetched:number;threadsFetched:number;videosDone:boolean;threadsDone:boolean;working:boolean;quota:number;lastRun?:number};
-type TrackerContextType={status:Status|null;booting:boolean;channel:Channel|null;connected:boolean;videos:Video[];threads:Thread[];sync:SyncState;error:string;newIds:Set<string>;sessionUsage:Usage&{calls:number};login:(password:string)=>Promise<void>;logout:()=>Promise<void>;connect:(input:string)=>Promise<void>;refresh:()=>Promise<void>;refreshVideo:(videoId:string)=>Promise<void>;upsertThread:(threadId:string,replies:Thread['replies'])=>void;clearCache:()=>Promise<void>;deleteDrafts:()=>Promise<void>;recordUsage:(u:Usage)=>void;markSeen:(id:string)=>void;};
+type TrackerContextType={status:Status|null;booting:boolean;channel:Channel|null;connected:boolean;connecting:boolean;videos:Video[];threads:Thread[];sync:SyncState;error:string;newIds:Set<string>;sessionUsage:Usage&{calls:number};login:(password:string)=>Promise<void>;logout:()=>Promise<void>;retryChannel:()=>Promise<void>;refresh:()=>Promise<void>;refreshVideo:(videoId:string)=>Promise<void>;upsertThread:(threadId:string,replies:Thread['replies'])=>void;clearCache:()=>Promise<void>;deleteDrafts:()=>Promise<void>;recordUsage:(u:Usage)=>void;markSeen:(id:string)=>void;};
 const initialSync:SyncState={phase:'대기 중',videosFetched:0,threadsFetched:0,videosDone:false,threadsDone:false,working:false,quota:0};
 const TrackerContext=createContext<TrackerContextType|null>(null);
 const cacheDelay=750;
 // Active-tab YouTube refresh cadence; initial sync and manual refresh remain immediate.
 const AUTO_SYNC_INTERVAL_MS=5*60*1000;
 export function TrackerProvider({children}:{children:React.ReactNode}){
-  const queryClient=useQueryClient();const [status,setStatus]=useState<Status|null>(null);const [booting,setBooting]=useState(true);const [channel,setChannel]=useState<Channel|null>(null);const [connected,setConnected]=useState(false);
+  const queryClient=useQueryClient();const [status,setStatus]=useState<Status|null>(null);const [booting,setBooting]=useState(true);const [channel,setChannel]=useState<Channel|null>(null);const [connected,setConnected]=useState(false);const [connecting,setConnecting]=useState(false);
   const [videos,setVideos]=useState<Video[]>([]);const [threads,setThreads]=useState<Thread[]>([]);const [error,setError]=useState('');const [sync,setSync]=useState<SyncState>(initialSync);const [newIds,setNewIds]=useState<Set<string>>(new Set());
   const [sessionUsage,setSessionUsage]=useState<Usage&{calls:number}>({inputTokens:0,outputTokens:0,totalTokens:0,model:'',calls:0});
   // Cache restoration is asynchronous. A real state transition is needed before starting the initial sync.
@@ -26,10 +26,39 @@ export function TrackerProvider({children}:{children:React.ReactNode}){
   const mergeThreads=useCallback((items:Thread[],notify=false)=>{const existing=new Map(currentThreads.current.map(t=>[t.id,t]));const newly:string[]=[];for(const item of items){const previous=existing.get(item.id);if(notify&&baseline.current){if(!previous)newly.push(item.id);else {const oldReplies=new Set(previous.replies.map(r=>r.id));if(item.replies.some(r=>!oldReplies.has(r.id)&&r.authorChannelId!==channelRef.current?.id))newly.push(item.id)}}existing.set(item.id,item)}setThreadsSafe(()=>[...existing.values()]);if(newly.length)setNewIds(old=>new Set([...old,...newly]));return newly.length},[setThreadsSafe]);
   const mergeVideos=useCallback((items:Video[])=>{const map=new Map(currentVideos.current.map(v=>[v.id,v]));items.forEach(v=>map.set(v.id,v));setVideosSafe(()=>[...map.values()].sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)))},[setVideosSafe]);
   const loadChannel=useCallback(async()=>{const result=await api<{channel:Channel}>('/api/channel');channelRef.current=result.channel;setChannel(result.channel);return result.channel},[]);
-  useEffect(()=>{(async()=>{try{const response=await fetch('/api/status',{cache:'no-store'});const st=await response.json() as Status;setStatus(st);if(st.authorized){try{await loadChannel();const input=localStorage.getItem('ytct:channelInput');if(input){try{await api(`/api/channel?input=${encodeURIComponent(input)}`);connectedRef.current=true;setConnected(true)}catch{connectedRef.current=false;setConnected(false)}}}catch(e){setError(e instanceof Error?e.message:'YouTube 연결을 확인하세요.')}}}catch{setStatus({authorized:false,configured:false})}finally{setBooting(false)}})()},[loadChannel]);
-  const connect=useCallback(async(input:string)=>{setError('');const {channel:next}=await api<{channel:Channel}>(`/api/channel?input=${encodeURIComponent(input)}`);localStorage.setItem('ytct:channelInput',input);channelRef.current=next;setChannel(next);connectedRef.current=true;setConnected(true);started.current=false},[]);
-  const login=async(password:string)=>{await api('/api/session/login',{method:'POST',body:JSON.stringify({password})});const st=await api<Status>('/api/status');setStatus(st);await loadChannel().catch(e=>setError(String(e)));const input=localStorage.getItem('ytct:channelInput');if(input){try{await api(`/api/channel?input=${encodeURIComponent(input)}`);connectedRef.current=true;setConnected(true)}catch{setConnected(false)}}};
-  const logout=async()=>{await api('/api/session/logout',{method:'POST'});setStatus({authorized:false,configured:true});setConnected(false);setHydratedChannelId('');connectedRef.current=false;setChannel(null);setVideosSafe(()=>[]);setThreadsSafe(()=>[]);channelToken.current++};
+  // Channel selection happens only on the server through YOUTUBE_CHANNEL_ID and OAuth.
+  // Legacy browser channel selections no longer influence authorization.
+  const retryChannel=useCallback(async()=>{
+    setConnecting(true);
+    setError('');
+    try{
+      await loadChannel(); // GET /api/channel verifies OAuth account and configured channel ID.
+      connectedRef.current=true;
+      setConnected(true);
+    }catch(e){
+      connectedRef.current=false;
+      setConnected(false);
+      channelRef.current=null;
+      setChannel(null);
+      setError(e instanceof Error?e.message:'서버에 설정된 YouTube 채널을 확인하지 못했습니다.');
+    }finally{setConnecting(false)}
+  },[loadChannel]);
+  useEffect(()=>{(async()=>{
+    try{
+      const response=await fetch('/api/status',{cache:'no-store'});
+      const st=await response.json() as Status;
+      setStatus(st);
+      if(st.authorized)await retryChannel();
+    }catch{setStatus({authorized:false,configured:false})}
+    finally{setBooting(false)}
+  })()},[retryChannel]);
+  const login=async(password:string)=>{
+    await api('/api/session/login',{method:'POST',body:JSON.stringify({password})});
+    const st=await api<Status>('/api/status');
+    setStatus(st);
+    await retryChannel();
+  };
+  const logout=async()=>{await api('/api/session/logout',{method:'POST'});setStatus({authorized:false,configured:true});setConnected(false);setHydratedChannelId('');connectedRef.current=false;channelRef.current=null;setChannel(null);setError('');setVideosSafe(()=>[]);setThreadsSafe(()=>[]);channelToken.current++};
   useEffect(()=>{if(!connected||!channel)return;const token=++channelToken.current;started.current=false;baseline.current=false;setHydratedChannelId('');(async()=>{const cached=await loadSnapshot(channel.id);if(channelToken.current!==token)return;if(cached){setVideosSafe(()=>cached.videos||[]);setThreadsSafe(()=>cached.threads||[]);baseline.current=true;lastVerified.current=cached.lastSynced}else{setVideosSafe(()=>[]);setThreadsSafe(()=>[])}setSync({...initialSync,videosFetched:cached?.videos.length||0,threadsFetched:cached?.threads.length||0});started.current=true;setHydratedChannelId(channel.id)})();},[channel,connected,setVideosSafe,setThreadsSafe]);
   useEffect(()=>{if(!connected||!channel||!started.current||clearedCache.current)return;const timer=setTimeout(()=>{void storageSet(cacheKey(channel.id),{videos:currentVideos.current,threads:currentThreads.current,lastSynced:lastVerified.current||Date.now()});queryClient.setQueryData(['videos',channel.id],currentVideos.current);queryClient.setQueryData(['threads',channel.id],currentThreads.current)},cacheDelay);return ()=>clearTimeout(timer)},[channel,connected,queryClient,videos,threads]);
   const refresh=useCallback(async()=>{
@@ -59,7 +88,7 @@ export function TrackerProvider({children}:{children:React.ReactNode}){
   const markSeen=(id:string)=>setNewIds(old=>{const next=new Set(old);next.delete(id);return next});
   useEffect(()=>{const channel=new BroadcastChannel('ytct:reply');channel.onmessage=(ev)=>{if(ev.data?.type==='changed'&&ev.data?.channelId===channelRef.current?.id&&ev.data?.threadId){if(Array.isArray(ev.data.replies))upsertThread(ev.data.threadId,ev.data.replies);else void refreshVideo(ev.data.videoId)}};return()=>channel.close()},[upsertThread,refreshVideo]);
   // Callbacks close over the latest channel/authorization state; do not memoize with missing dependencies.
-  const value:TrackerContextType={status,booting,channel,connected,videos,threads,sync,error,newIds,sessionUsage,login,logout,connect,refresh,refreshVideo,upsertThread,clearCache,deleteDrafts,recordUsage,markSeen};
+  const value:TrackerContextType={status,booting,channel,connected,connecting,videos,threads,sync,error,newIds,sessionUsage,login,logout,retryChannel,refresh,refreshVideo,upsertThread,clearCache,deleteDrafts,recordUsage,markSeen};
   return <TrackerContext.Provider value={value}>{children}</TrackerContext.Provider>;
 }
 export function useTracker(){const context=useContext(TrackerContext);if(!context)throw new Error('Missing TrackerProvider');return context;}
