@@ -14,16 +14,29 @@ async function accessToken(){
 export async function youtube(path:string,params:Record<string,string|number|undefined>={},init?:RequestInit):Promise<any>{
   const url=new URL(`${BASE}/${path}`);
   Object.entries(params).forEach(([key,value])=>{if(value!==undefined&&value!=='')url.searchParams.set(key,String(value));});
+  const method=(init?.method||'GET').toUpperCase();
   const token=await accessToken();
-  let response:Response;
-  try {response=await fetch(url,{...init,headers:{Authorization:`Bearer ${token}`,...init?.headers},cache:'no-store'});}catch{throw new ApiError('YouTube 서버에 연결할 수 없습니다. 네트워크 상태를 확인하세요.',503,'network_error')}
-  let json:any={};try{json=await response.json()}catch{}
-  if(!response.ok){
+  // Do not replay writes: retry only safe reads when YouTube may be transiently unavailable.
+  const maxAttempts=method==='GET'?2:1;
+  for(let attempt=1;attempt<=maxAttempts;attempt++){
+    let response:Response;
+    try{response=await fetch(url,{...init,headers:{Authorization:`Bearer ${token}`,...init?.headers},cache:'no-store'});}
+    catch{
+      if(attempt<maxAttempts){await new Promise(resolve=>setTimeout(resolve,350));continue;}
+      throw new ApiError('YouTube 서버에 연결할 수 없습니다. 네트워크 상태를 확인하세요.',503,'network_error');
+    }
+    let json:any={};try{json=await response.json()}catch{}
+    if(response.ok)return json;
     const reason=json?.error?.errors?.[0]?.reason||json?.error?.status||'api_error';
-    const message=reason==='quotaExceeded'||reason==='dailyLimitExceeded'?'YouTube API 할당량이 소진되었습니다. 초기화 이후 다시 시도하세요.':reason==='commentsDisabled'?'이 영상은 댓글이 비활성화되어 있습니다.':response.status===401?'YouTube OAuth 인증이 만료되었습니다. 재인증이 필요합니다.':response.status===403?'YouTube API 접근 권한 또는 할당량을 확인하세요.':response.status===404?'YouTube에서 요청한 댓글 또는 영상을 찾지 못했습니다.':`YouTube API 오류 (${response.status}, ${reason})`;
+    const retryable=reason==='processingFailure'&&response.status===400||response.status===429||[500,502,503,504].includes(response.status);
+    if(attempt<maxAttempts&&retryable){await new Promise(resolve=>setTimeout(resolve,350));continue;}
+    // Log only endpoint, method, parameter names and error category: never tokens or comment text.
+    console.warn('YouTube Data API failure', {endpoint:path,method,status:response.status,reason,parameterNames:[...url.searchParams.keys()]});
+    const context=path==='commentThreads'?(params.videoId?'영상별 댓글':params.allThreadsRelatedToChannelId?'전체 댓글':'댓글 스레드'):path==='comments'?'대댓글':'채널 데이터';
+    const message=reason==='quotaExceeded'||reason==='dailyLimitExceeded'?'YouTube API 할당량이 소진되었습니다. 초기화 이후 다시 시도하세요.':reason==='commentsDisabled'?'이 영상은 댓글이 비활성화되어 있습니다.':reason==='processingFailure'?`YouTube ${context} 조회 중 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요. 반복되면 서버 로그의 요청 종류를 확인해 주세요.`:response.status===401?'YouTube OAuth 인증이 만료되었습니다. 재인증이 필요합니다.':response.status===403?'YouTube API 접근 권한 또는 할당량을 확인하세요.':response.status===404?'YouTube에서 요청한 댓글 또는 영상을 찾지 못했습니다.':`YouTube API 오류 (${response.status}, ${reason})`;
     throw new ApiError(message,response.status,reason);
   }
-  return json;
+  throw new ApiError('YouTube 데이터 처리에 실패했습니다.',503,'youtube_error');
 }
 export function safeError(error:unknown){if(error instanceof ApiError)return {error:error.message,code:error.code,status:error.status};return {error:'요청을 처리하지 못했습니다. 잠시 후 다시 시도하세요.',code:'internal_error',status:500};}
 // A full import calls ownChannel for every page; avoid repeated channels.list quota charges.
@@ -102,16 +115,21 @@ export async function threadsPage(channel:Channel,opts:{videoId?:string;pageToke
   return {items,nextPageToken:json.nextPageToken,quotaUnits:1+source.filter((it:any)=>it.snippet.totalReplyCount>(it.replies?.comments?.length||0)).length};
 }
 export async function verifyOwnedReply(replyId:string,channelId:string){const json=await youtube('comments',{part:'snippet',id:replyId,textFormat:'plainText'});const reply=json.items?.[0];if(!reply)throw new ApiError('답글을 찾을 수 없습니다.',404,'not_found');if(reply.snippet?.authorChannelId?.value!==channelId)throw new ApiError('내 채널이 작성한 답글만 수정하거나 삭제할 수 있습니다.',403,'not_owned');return commentFrom(reply);}
-export async function recheckThreads(channel:Channel,ids:string[]):Promise<ApiPage<Thread>> {
-  const unique=[...new Set(ids)].filter(id=>/^[A-Za-z0-9_.-]{3,200}$/.test(id)).slice(0,20);
+export async function recheckThreads(_channel:Channel,ids:string[]):Promise<{items:{id:string;replies:Comment[]}[];quotaUnits:number}> {
+  const unique=[...new Set(ids)].filter(id=>/^[A-Za-z0-9_.-]{3,200}$/.test(id)).slice(0,10);
   if(!unique.length)return {items:[],quotaUnits:0};
-  const results=await youtube('commentThreads',{part:'snippet,replies',id:unique.join(','),textFormat:'plainText'});
-  const raws=(results.items||[]).filter((raw:any)=>raw.snippet?.channelId===channel.id);
-  const items=await concurrent(raws,4,async(raw:any)=>{
-    const count=raw.snippet.totalReplyCount||0;
-    const subset=(raw.replies?.comments||[]).map(commentFrom);
-    const replies=count>subset.length?await repliesAll(raw.snippet.topLevelComment.id):subset.sort((a:Comment,b:Comment)=>Date.parse(a.publishedAt)-Date.parse(b.publishedAt));
-    return {id:raw.id,videoId:raw.snippet.videoId,top:commentFrom(raw.snippet.topLevelComment),replies,totalReplyCount:count,checkedAt:Date.now(),canReply:raw.snippet.canReply!==false} satisfies Thread;
+  // The commentThreads.list id filter is restricted to legacy Google+ comments.
+  // Fetch current replies by supported comments.list?parentId instead of id filters.
+  // The authenticated client merges replies into its already-verified owned threads.
+  const checked=await concurrent(unique,3,async id=>{
+    try{return {id,replies:await repliesAll(id)};}
+    catch(error){
+      // A cached thread may have been deleted on YouTube; do not abort the whole batch.
+      if(error instanceof ApiError&&error.status===404)return null;
+      throw error;
+    }
   });
-  return {items,quotaUnits:1+raws.filter((raw:any)=>raw.snippet.totalReplyCount>(raw.replies?.comments?.length||0)).length};
+  const items=checked.filter((item):item is {id:string;replies:Comment[]}=>item!==null);
+  // One or more 1-unit requests per comment, depending on its reply-page count.
+  return {items,quotaUnits:unique.length};
 }

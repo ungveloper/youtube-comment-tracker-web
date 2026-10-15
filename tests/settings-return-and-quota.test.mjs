@@ -35,7 +35,7 @@ test('cached tab retains five-minute recent-comment and recheck polling',()=>{
  assert.match(provider,/const AUTO_SYNC_INTERVAL_MS=5\*60\*1000/);
  assert.match(provider,/onActive\(\);return\(\)=>\{clearInterval/);
  assert.match(provider,/api<ApiPage<Thread>>\('\/api\/threads'\)/);
- assert.match(provider,/api<ApiPage<Thread>>\(`\/api\/recheck\?ids=/);
+ assert.match(provider,/api<\{items:\{id:string;replies:Thread\['replies'\]\}\[\];quotaUnits:number\}>\(`\/api\/recheck\?ids=/);
  assert.match(provider,/lastFullVerified\.current=Date\.now\(\)/);
  assert.match(provider,/const refresh=useCallback\(async\(\)=>/);
 });
