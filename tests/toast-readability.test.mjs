@@ -3,16 +3,15 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const source=(path)=>readFileSync(new URL(`../${path}`,import.meta.url),'utf8');
 
-test('toast separates sentences, preserving whole click target and dismiss button',()=>{
- const dashboard=source('components/dashboard.tsx');
+test('toast keeps its clickable target and readable separated sentences',()=>{
+ const notice=source('components/new-comment-notice.tsx');
  const css=source('app/globals.css');
- assert.match(dashboard,/function formatToastLines\(message:string\)/);
- assert.match(dashboard,/message\.replace\(\/\(\[\.!\?\]\)\\s\+\(\?=\\S\)\/g/);
- assert.equal((dashboard.match(/formatToastLines\(toast\)/g)||[]).length,2);
- assert.match(dashboard,/className="toast-message"/);
+ assert.match(notice,/새로운 댓글 또는 대댓글/);
+ assert.match(notice,/눌러서 해당 댓글 확인하기/);
+ assert.match(notice,/className="toast-message"/);
  assert.match(css,/\.toast-message\{[^}]*white-space:pre-line/);
- assert.match(dashboard,/onClick=\{openNewComment\}/);
- assert.match(dashboard,/aria-label="알림 닫기"/);
+ assert.match(notice,/onClick=\{openNewComment\}/);
+ assert.match(notice,/aria-label="알림 닫기"/);
 });
 
 test('history navigation label is renamed without changing existing URLs or filtered data',()=>{

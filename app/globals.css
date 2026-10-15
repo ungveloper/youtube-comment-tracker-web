@@ -303,3 +303,12 @@ button.toast-main:hover,button.toast-main:focus-visible{background:#3d4558;outli
  .topbar-actions{gap:6px}
  .sidebar-nav .nav-link{font-size:11px}
 }
+
+
+/* Global NEW notice stays above mobile navigation until explicitly acknowledged. */
+.new-comment-toast{z-index:95}
+.dashboard-feedback-toast{bottom:112px}
+@media(max-width:720px){
+ .new-comment-toast{bottom:calc(76px + env(safe-area-inset-bottom));right:12px;left:12px;max-width:none}
+ .dashboard-feedback-toast{bottom:calc(185px + env(safe-area-inset-bottom));right:12px;left:12px}
+}

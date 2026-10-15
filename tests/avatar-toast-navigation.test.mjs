@@ -18,20 +18,25 @@ test('Comment avatars use YouTube-supplied HTTPS URLs without proxy requests',()
  assert.match(text,/onError=\{\(\)=>setBrokenSrc\(src\)\}/);
 });
 
-test('New comment toast has a click target and separate dismiss button',()=>{
- const text=read('components/dashboard.tsx');
- assert.match(text,/onClick=\{openNewComment\}/);
- assert.match(text,/aria-label="새 댓글로 이동"/);
- assert.match(text,/aria-label="알림 닫기"/);
- assert.match(text,/setToastTarget\(target\)/);
+test('New comment toast is global with independent navigation and dismissal',()=>{
+ const notice=read('components/new-comment-notice.tsx');
+ const shell=read('components/shell.tsx');
+ assert.match(shell,/<NewCommentNotice\/>/);
+ assert.match(notice,/onClick=\{openNewComment\}/);
+ assert.match(notice,/aria-label="새 댓글로 이동"/);
+ assert.match(notice,/aria-label="알림 닫기" onClick=\{dismiss\}/);
+ assert.doesNotMatch(notice,/setTimeout/);
 });
 
-test('Clicking new comment clears search and filters, navigates to proper view',()=>{
- const text=read('components/dashboard.tsx');
- assert.match(text,/sessionStorage\.setItem\('ytct:focusThread',id\)/);
- assert.match(text,/setCommentSearch\(''\);setVideoSelect\(''\)/);
- assert.match(text,/router\.push\(destination\)/);
- assert.match(text,/!threadStatus\(current,t\.channel\?\.id\|\|''\)\.pending/);
+test('Clicking notification navigates, clearing filters and focusing without route changes',()=>{
+ const notice=read('components/new-comment-notice.tsx');
+ const dashboard=read('components/dashboard.tsx');
+ assert.match(notice,/sessionStorage\.setItem\('ytct:focusThread',id\)/);
+ assert.match(notice,/router\.push\(destination\)/);
+ assert.match(notice,/!threadStatus\(current,t\.channel\?\.id\|\|''\)\.pending/);
+ assert.match(notice,/window\.dispatchEvent\(new Event\('ytct:focus-thread'\)\)/);
+ assert.match(dashboard,/setCommentSearch\(''\);setVideoSelect\(''\)/);
+ assert.match(dashboard,/window\.addEventListener\('ytct:focus-thread',onFocusThread\)/);
 });
 
 test('Target comment is promoted into the visible list before scrolling and highlighting',()=>{
@@ -48,15 +53,18 @@ test('Bulk AI uses the actual visible order after a notification jump',()=>{
  assert.match(text,/visibleBatch\(orderedThreads,visibleThreads\)/);
 });
 
-test('Notification delivery does not repeat when switching sidebar pages, but can reopen for a new follow-up',()=>{
- const text=read('components/dashboard.tsx');
+test('Delivery receipts are channel-scoped; pending notice survives route remount',()=>{
+ const text=read('components/new-comment-notice.tsx');
  assert.match(text,/ytct:notified:/);
- assert.match(text,/previously\.filter\(id=>t\.newIds\.has\(id\)\)/);
- assert.match(text,/sessionStorage\.setItem\(receiptKey/);
+ assert.match(text,/ytct:pendingNotice:/);
+ assert.match(text,/readNotice\(channelId\)/);
+ assert.match(text,/delivered\.filter\(id=>t\.newIds\.has\(id\)\)/);
+ assert.match(text,/sessionStorage\.setItem\(deliveredKey\(channelId\)/);
+ assert.match(text,/sessionStorage\.setItem\(noticeKey\(channelId\)/);
+ assert.match(text,/sessionStorage\.removeItem\(noticeKey\(t\.channel\.id\)\)/);
 });
 
-
-test('Notification delivery effect tracks channel ID as well as new threads',()=>{
- const text=read('components/dashboard.tsx');
- assert.match(text,/\},\[t\.newIds,t\.threads,t\.channel\?\.id\]\);/);
+test('Notice watches new ids, threads and channel changes',()=>{
+ const text=read('components/new-comment-notice.tsx');
+ assert.match(text,/\},\[t\.channel\?\.id,t\.newIds,t\.threads,noticeChannel\]\);/);
 });

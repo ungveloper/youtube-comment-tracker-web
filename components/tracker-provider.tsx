@@ -131,10 +131,19 @@ export function TrackerProvider({children}:{children:React.ReactNode}){
       };
       void check();
     };
+    // Check every five minutes while the tab is visible. Reactivate after switching
+    // back to the tab/window or regaining connectivity, respecting the same throttle.
     const onVisibility=()=>{if(!document.hidden)onActive()};
     const timer=setInterval(onActive,AUTO_SYNC_INTERVAL_MS);
     document.addEventListener('visibilitychange',onVisibility);
-    onActive();return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility)};
+    window.addEventListener('focus',onActive);
+    window.addEventListener('online',onActive);
+    onActive();return()=>{
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange',onVisibility);
+      window.removeEventListener('focus',onActive);
+      window.removeEventListener('online',onActive);
+    };
   },[refresh,mergeThreads,sync.threadsDone,hydratedChannelId]);
   const upsertThread=useCallback((threadId:string,replies:Thread['replies'])=>{const cleanReplies=(Array.isArray(replies)?replies:[]).filter(r=>r&&typeof r.id==='string'&&!hiddenModerated.current.has(r.id));setThreadsSafe(old=>withoutModerated(old,new Set(hiddenModerated.current.keys())).map(t=>t.id===threadId?{...t,replies:cleanReplies,totalReplyCount:cleanReplies.length,checkedAt:Date.now()}:t));setNewIds(old=>{const next=new Set(old);next.delete(threadId);return next})},[setThreadsSafe]);
   const moderateComment=useCallback((commentId:string,parentId?:string)=>{
