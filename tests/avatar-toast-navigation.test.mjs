@@ -55,10 +55,10 @@ test('Bulk AI uses the actual visible order after a notification jump',()=>{
 
 test('Delivery receipts are channel-scoped; pending notice survives route remount',()=>{
  const text=read('components/new-comment-notice.tsx');
- assert.match(text,/ytct:notified:/);
- assert.match(text,/ytct:pendingNotice:/);
+ assert.match(text,/ytct:notified:v3:/);
+ assert.match(text,/ytct:pendingNotice:v3:/);
  assert.match(text,/readNotice\(channelId\)/);
- assert.match(text,/delivered\.filter\(id=>t\.newIds\.has\(id\)\)/);
+ assert.match(text,/t\.newEvents\.filter\(event=>!deliveredSet\.has\(event\.id\)&&byId\.has\(event\.threadId\)\)/);
  assert.match(text,/sessionStorage\.setItem\(deliveredKey\(channelId\)/);
  assert.match(text,/sessionStorage\.setItem\(noticeKey\(channelId\)/);
  assert.match(text,/sessionStorage\.removeItem\(noticeKey\(t\.channel\.id\)\)/);
@@ -66,5 +66,5 @@ test('Delivery receipts are channel-scoped; pending notice survives route remoun
 
 test('Notice watches new ids, threads and channel changes',()=>{
  const text=read('components/new-comment-notice.tsx');
- assert.match(text,/\},\[t\.channel\?\.id,t\.newIds,t\.threads,noticeChannel\]\);/);
+ assert.match(text,/\},\[t\.channel\?\.id,t\.newEvents,t\.threads,noticeChannel\]\);/);
 });

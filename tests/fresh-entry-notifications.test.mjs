@@ -36,12 +36,12 @@ test('new tab gets an immediate foreground check even with a recent IndexedDB sn
   assert.match(code,/const enteringTab=!firstForegroundCheck\.current/);
   assert.match(code,/if\(!enteringTab&&lastVerified\.current&&Date\.now\(\)-lastVerified\.current<AUTO_SYNC_INTERVAL_MS\)return/);
   assert.match(code,/const page=await api<ApiPage<Thread>>\('\/api\/threads'\)/);
-  assert.match(code,/const count=Math\.min\(enteringTab\?3:10,all\.length\)/);
+  assert.match(code,/const count=Math\.min\(RECENT_THREAD_RECHECK_PER_MINUTE,all\.length\)/);
   assert.match(code,/checkingRecent\.current=true/);
 });
 test('new comment alerts are restricted by actual YouTube published time, not cache presence',()=>{
   const code=read('components/tracker-provider.tsx');
-  assert.match(code,/hasFreshViewerActivity\(previous,item,channelRef\.current\?\.id\|\|''\)/);
+  assert.match(code,/verifiedNewViewerEvents\(previous,item,channelRef\.current\?\.id\|\|'',since\)/);
   assert.match(code,/lastFullVerified\.current=cached\.lastFullSynced\?\?cached\.lastSynced/);
 });
 test('application has no unload handler to trigger inspector warning itself',()=>{

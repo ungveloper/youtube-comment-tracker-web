@@ -5,11 +5,10 @@ import {ChevronRight,MessageCircle,X} from 'lucide-react';
 import {useTracker} from './tracker-provider';
 import {threadStatus} from '@/lib/thread-logic';
 import {hasChannelReply,formatCount} from '@/lib/comment-views';
-import type {Thread} from '@/lib/types';
 
 type Notice={target:string;count:number};
-const noticeKey=(channelId:string)=>`ytct:pendingNotice:${channelId}`;
-const deliveredKey=(channelId:string)=>`ytct:notified:${channelId}`;
+const noticeKey=(channelId:string)=>`ytct:pendingNotice:v3:${channelId}`;
+const deliveredKey=(channelId:string)=>`ytct:notified:v3:${channelId}`;
 function readNotice(channelId:string):Notice|null{
  try{
   const value=JSON.parse(sessionStorage.getItem(noticeKey(channelId))||'null') as Notice|null;
@@ -22,7 +21,6 @@ function readDelivered(channelId:string):string[]{
   return Array.isArray(value)?value.filter((id):id is string=>typeof id==='string'):[];
  }catch{return [];}
 }
-function recentActivity(thread:Thread|undefined){return thread?Date.parse(thread.replies.at(-1)?.publishedAt||thread.top.publishedAt)||0:0;}
 
 // Mounted by Shell on every route. The notice survives sidebar navigation and page refresh
 // within this browser tab; only the destination button or X acknowledges it.
@@ -35,21 +33,23 @@ export function NewCommentNotice(){
   if(!channelId){setNotice(null);setNoticeChannel('');return;}
   const restored=readNotice(channelId);
   const delivered=readDelivered(channelId);
-  const stillNew=new Set(delivered.filter(id=>t.newIds.has(id)));
+  // Only actual verified poll events qualify; NEW badges and cached thread IDs do not.
+  const deliveredSet=new Set(delivered);
   const byId=new Map(t.threads.map(th=>[th.id,th]));
-  const arrived=[...t.newIds].filter(id=>!stillNew.has(id)&&byId.has(id));
-  sessionStorage.setItem(deliveredKey(channelId),JSON.stringify([...stillNew,...arrived].slice(-500)));
+  const arrived=t.newEvents.filter(event=>!deliveredSet.has(event.id)&&byId.has(event.threadId));
+  for(const event of arrived)deliveredSet.add(event.id);
+  sessionStorage.setItem(deliveredKey(channelId),JSON.stringify([...deliveredSet].slice(-1000)));
   if(!arrived.length){
    // Restore only when mounting or changing channels; never resurrect a dismissed notice.
    if(noticeChannel!==channelId){setNotice(restored);setNoticeChannel(channelId);}
    return;
   }
-  const target=arrived.sort((a,b)=>recentActivity(byId.get(b))-recentActivity(byId.get(a)))[0];
-  if(!target)return;
-  const next={target,count:(restored?.count||0)+arrived.length};
+  const newest=arrived.sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt))[0];
+  if(!newest)return;
+  const next={target:newest.threadId,count:(restored?.count||0)+arrived.length};
   sessionStorage.setItem(noticeKey(channelId),JSON.stringify(next));
   setNotice(next);setNoticeChannel(channelId);
- },[t.channel?.id,t.newIds,t.threads,noticeChannel]);
+ },[t.channel?.id,t.newEvents,t.threads,noticeChannel]);
  const dismiss=()=>{
   if(t.channel?.id)sessionStorage.removeItem(noticeKey(t.channel.id));
   setNotice(null);

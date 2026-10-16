@@ -19,7 +19,7 @@ test('rechecked replies merge into cached threads retaining original and canRepl
  const provider=read('components/tracker-provider.tsx');
  assert.match(provider,/const existing=new Map\(currentThreads\.current\.map\(item=>\[item\.id,item\]\)\)/);
  assert.match(provider,/old\?\{\.\.\.old,replies:item\.replies,totalReplyCount:item\.replies\.length,checkedAt:Date\.now\(\)\}/);
- assert.match(provider,/mergeThreads\(refreshed,true\)/);
+ assert.match(provider,/mergeThreads\(refreshed,previousFeedCheck>0,previousFeedCheck\)/);
 });
 
 test('Google 400 processingFailure has a limited GET-only retry and sanitized diagnostics',()=>{

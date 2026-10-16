@@ -30,9 +30,9 @@ test('recent complete IndexedDB snapshot skips automatic full scan on opening ne
   assert.match(provider,/lastFullSynced:lastFullVerified\.current/);
 });
 
-test('cached tab retains five-minute recent-comment and recheck polling',()=>{
+test('cached tab retains 60-second recent-comment and recheck polling',()=>{
  const provider=read('components/tracker-provider.tsx');
- assert.match(provider,/const AUTO_SYNC_INTERVAL_MS=5\*60\*1000/);
+ assert.match(provider,/const AUTO_SYNC_INTERVAL_MS=60\*1000/);
  assert.match(provider,/onActive\(\);return\(\)=>\{/);
  assert.match(provider,/clearInterval\(timer\)/);
  assert.match(provider,/api<ApiPage<Thread>>\('\/api\/threads'\)/);

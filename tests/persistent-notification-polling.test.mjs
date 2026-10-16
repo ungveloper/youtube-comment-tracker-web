@@ -24,7 +24,7 @@ test('New arrivals while a notice is pending update its count rather than erasin
  const notice=file('components/new-comment-notice.tsx');
  assert.match(notice,/\(restored\?\.count\|\|0\)\+arrived\.length/);
  assert.match(notice,/new Map\(t\.threads\.map/);
- assert.match(notice,/\.filter\(id=>!stillNew\.has\(id\)&&byId\.has\(id\)\)/);
+ assert.match(notice,/t\.newEvents\.filter\(event=>!deliveredSet\.has\(event\.id\)&&byId\.has\(event\.threadId\)\)/);
 });
 test('Same-route notification action focuses thread, while navigation waits for next route',()=>{
  const notice=file('components/new-comment-notice.tsx');
@@ -33,9 +33,9 @@ test('Same-route notification action focuses thread, while navigation waits for 
  assert.match(dashboard,/const id=sessionStorage\.getItem\('ytct:focusThread'\)/);
  assert.match(dashboard,/scrollIntoView\(\{behavior:'smooth',block:'center'\}\)/);
 });
-test('Visible browser tab polls every 5 minutes and checks on focus or reconnect',()=>{
+test('Visible browser tab polls every 60 seconds and checks on focus or reconnect',()=>{
  const provider=file('components/tracker-provider.tsx');
- assert.match(provider,/const AUTO_SYNC_INTERVAL_MS=5\*60\*1000/);
+ assert.match(provider,/const AUTO_SYNC_INTERVAL_MS=60\*1000/);
  assert.match(provider,/if\(!started\.current\|\|hydratedChannelId!==channelRef\.current\?\.id\|\|document\.hidden/);
  assert.match(provider,/const timer=setInterval\(onActive,AUTO_SYNC_INTERVAL_MS\)/);
  assert.match(provider,/window\.addEventListener\('focus',onActive\)/);
