@@ -5,7 +5,11 @@ const read = path=>readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 test('mobile nav has exactly four content links and excludes settings',()=>{
  const shell=read('components/shell.tsx');
- const navigation=shell.slice(shell.indexOf('<nav className="sidebar-nav"'),shell.indexOf('</nav>'));
+ const sidebarStart=shell.indexOf('<nav className="sidebar-nav"');
+ assert.ok(sidebarStart>=0,'sidebar navigation must exist');
+ const sidebarEnd=shell.indexOf('</nav>',sidebarStart);
+ assert.ok(sidebarEnd>sidebarStart,'sidebar navigation must close');
+ const navigation=shell.slice(sidebarStart,sidebarEnd);
  const links=[...navigation.matchAll(/<Link href="([^"]+)"/g)].map(m=>m[1]);
  assert.deepEqual(links,['/','/unanswered','/videos','/answered']);
  assert.doesNotMatch(navigation,/mobile-settings-link|href="\/settings"/);
