@@ -48,7 +48,7 @@ test('contact is configurable; no invented contact or OAuth secret is embedded',
  const s=source('components/public-page.tsx');
  assert.match(s,/process.env.APP_SUPPORT_EMAIL/);
  assert.doesNotMatch(s,/@gmail\.com|sk-proj-|YOUTUBE_REFRESH_TOKEN/);
- assert.match(source('app/layout.tsx'),/process.env.GOOGLE_SITE_VERIFICATION/);
+ assert.match(source('app/layout.tsx'),/verification:\{google:'P0E1G7l2QmI9JwYHJoroaLCu18-RMdDf-AYEitdo-KQ'\}/);
 });
 
 // A login-specific policy <nav> must not confuse the existing sidebar test.
