@@ -48,8 +48,10 @@ test('short replies, existing paragraph breaks and decimal numbers are preserved
 test('AI prompt requests paragraphs, and new/previous recommendations use same formatter',()=>{
  const ai=read('app/api/ai/route.ts');
  const card=read('components/thread-card.tsx');
+ const medical=read('lib/medical-reply.mjs');
  assert.match(ai,/formatSuggestedReply\(text\)/);
- assert.match(ai,/short readable paragraphs separated by a blank line/);
+ assert.match(ai,/instructions:MEDICAL_REPLY_SYSTEM/);
+ assert.match(medical,/If there are 3 or more sentences, group related sentences into short paragraphs with blank lines/);
  assert.match(card,/\{formatSuggestedReply\(generation\.text\)\}/);
  assert.match(card,/updateDraft\(formatSuggestedReply\(generation\.text\)\)/);
 });
