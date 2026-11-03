@@ -8,15 +8,28 @@ const file='.env.local';
 const existing=existsSync(file)?readFileSync(file,'utf8'):'';
 const vars=Object.fromEntries(existing.split(/\r?\n/).filter(l=>/^\w+=/.test(l)).map(l=>{const at=l.indexOf('=');return [l.slice(0,at),l.slice(at+1).replace(/^['"]|['"]$/g,'')]}));
 const reader=createInterface({input:process.stdin,output:process.stdout});
-console.log('YouTube OAuth 연결 도우미 (Google Cloud 데스크톱 OAuth 클라이언트 필요)');
-console.log('1. Google Cloud에서 YouTube Data API v3 사용 설정\n2. OAuth 동의 화면 설정 및 테스트 사용자 등록(테스트 상태인 경우)\n3. OAuth 클라이언트 유형: 데스크톱 앱');
+console.log('YouTube OAuth 연결 도우미 (기존 Google Cloud 웹 애플리케이션/데스크톱 앱 OAuth 클라이언트 지원)');
+console.log('1. Google Cloud에서 YouTube Data API v3 사용 설정\n2. 클라이언트 유형이 웹 애플리케이션이면 승인된 리디렉션 URI를 아래 주소와 일치시켜야 합니다.');
 const id=vars.YOUTUBE_CLIENT_ID||await reader.question('Client ID: ');
 const secret=vars.YOUTUBE_CLIENT_SECRET||await reader.question('Client Secret: ');
 if(!id||!secret){console.error('Client ID/Secret가 필요합니다.');process.exit(1)}
 const state=randomBytes(18).toString('hex');
+// An existing Web application OAuth client requires an *exact* redirect URI match.
+// Keep the loopback port fixed; do not change to listen(0), which selects a random port.
+const OAUTH_REDIRECT_URI='http://127.0.0.1:63748/oauth/callback';
+const redirect=OAUTH_REDIRECT_URI;
 const server=createServer();
-await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const address=server.address();const redirect=`http://127.0.0.1:${address.port}/oauth/callback`;
+console.log(`\nGoogle Cloud 웹 애플리케이션 클라이언트 > 승인된 리디렉션 URI에 추가:\n${redirect}\n`);
+try {
+ await new Promise((resolve,reject)=>{
+  server.once('error',reject);
+  server.listen(63748,'127.0.0.1',resolve);
+ });
+} catch(error) {
+ console.error(`로컬 인증 포트 63748을 열 수 없습니다. 다른 프로그램이 사용 중인지 확인하세요 (${error.code||error.message}).`);
+ reader.close();
+ process.exit(1);
+}
 const scope='https://www.googleapis.com/auth/youtube.force-ssl';
 const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');
 for(const [k,v] of Object.entries({client_id:id,response_type:'code',redirect_uri:redirect,scope,access_type:'offline',prompt:'consent',state}))url.searchParams.set(k,v);
