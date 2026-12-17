@@ -14,5 +14,6 @@ export type Thread = {
 export type Channel = {id:string; title:string; avatar:string; videoCount:number; uploadsId:string};
 export type ApiPage<T> = {items:T[]; nextPageToken?:string; total?:number; quotaUnits?:number};
 export type Usage = {inputTokens:number; outputTokens:number; totalTokens:number; model:string};
-export type AiResult = {text:string; usage:Usage};
+export type RevisionReport = {request:string; status:'applied'|'partial'|'not_applied'|'unverified'; source:'automatic'|'ai'|'unverified'; reason:string};
+export type AiResult = {text:string; usage:Usage; revisionReport?:RevisionReport};
 export type AiExample = {question:string; answer:string; videoId:string};

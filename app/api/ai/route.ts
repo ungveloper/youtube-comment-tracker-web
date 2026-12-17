@@ -1,4 +1,5 @@
 import {formatSuggestedReply} from '@/lib/reply-format.mjs';
+import {directRevisionReport,normalizeRevisionReview,reviewRevisionInput,REVISION_REVIEW_INSTRUCTIONS,REVISION_REVIEW_SCHEMA,unverifiedRevisionReport} from '@/lib/revision-feedback.mjs';
 import {applyExplicitRevisionSuffix,auditMedicalReply,isSimpleSuffixOnlyRequest,MEDICAL_REPLY_SYSTEM,MEDICAL_REWRITE_NOTE,medicalReplyInput,prepareMedicalContext} from '@/lib/medical-reply.mjs';
 import {NextRequest,NextResponse} from 'next/server';
 import {guard} from '@/lib/auth';
@@ -9,6 +10,7 @@ let inflight=0;
 type OpenAiResult={
   text:string;
   usage:{inputTokens:number;outputTokens:number;totalTokens:number;model:string};
+  revisionReport?:{request:string;status:string;source:string;reason:string};
 };
 
 async function createMedicalDraft(key:string,model:string,input:string):Promise<OpenAiResult>{
@@ -26,6 +28,24 @@ async function createMedicalDraft(key:string,model:string,input:string):Promise<
   const text=(json.output||[]).flatMap((o:any)=>o.content||[]).filter((c:any)=>c.type==='output_text').map((c:any)=>c.text).join('\n').trim();
   if(!text)throw new Error('AI가 빈 답변을 반환했습니다. 다시 생성해 주세요.');
   return {text:formatSuggestedReply(text),usage:{inputTokens:json.usage?.input_tokens||0,outputTokens:json.usage?.output_tokens||0,totalTokens:json.usage?.total_tokens||0,model:json.model||model}};
+}
+
+/** Revision assessment is secondary: a failed review never discards a valid draft. */
+async function reviewMedicalRevision(key:string,model:string,request:string,previous:string,result:string){
+  const unverified=()=>({report:unverifiedRevisionReport(request),usage:{inputTokens:0,outputTokens:0,totalTokens:0}});
+  try{
+    const response=await fetch('https://api.openai.com/v1/responses',{
+      method:'POST',
+      headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},
+      body:JSON.stringify({model,instructions:REVISION_REVIEW_INSTRUCTIONS,input:reviewRevisionInput(previous,request,result),text:{format:REVISION_REVIEW_SCHEMA},store:false,max_output_tokens:260}),
+      cache:'no-store',
+    });
+    if(!response.ok)return unverified();
+    const json=await response.json();
+    const content=(json.output||[]).flatMap((o:any)=>o.content||[]).filter((c:any)=>c.type==='output_text').map((c:any)=>c.text).join('\n');
+    const parsed=JSON.parse(content);
+    return {report:normalizeRevisionReview(parsed,{request,previous,result}),usage:{inputTokens:json.usage?.input_tokens||0,outputTokens:json.usage?.output_tokens||0,totalTokens:json.usage?.total_tokens||0}};
+  }catch{return unverified();}
 }
 
 export async function POST(req:NextRequest){
@@ -47,7 +67,7 @@ export async function POST(req:NextRequest){
     if(context.previousDraft&&isSimpleSuffixOnlyRequest(context.revisionRequest)){
       const direct=applyExplicitRevisionSuffix(context.previousDraft,context.revisionRequest);
       if(!auditMedicalReply(direct,context.revisionRequest).length){
-        return NextResponse.json({text:formatSuggestedReply(direct),usage:{inputTokens:0,outputTokens:0,totalTokens:0,model}});
+        return NextResponse.json({text:formatSuggestedReply(direct),usage:{inputTokens:0,outputTokens:0,totalTokens:0,model},revisionReport:directRevisionReport(context.revisionRequest,context.previousDraft,direct)});
       }
     }
     let draft=await createMedicalDraft(key,model,medicalReplyInput(context));
@@ -62,7 +82,21 @@ export async function POST(req:NextRequest){
     if(auditMedicalReply(draft.text,context.revisionRequest).length){
       return NextResponse.json({error:'의료기관 답변 기준에 맞는 초안을 만들지 못했습니다. 다시 생성하거나 직접 작성해 주세요.'},{status:502});
     }
-    // Style checks cannot guarantee clinical correctness; publishing always requires human review.
+    // Report only explicit operator feedback. No claim of verification for a failed review.
+    if(context.revisionRequest.trim()){
+      if(context.previousDraft.trim()){
+        const review=await reviewMedicalRevision(key,model,context.revisionRequest,context.previousDraft,draft.text);
+        draft.revisionReport=review.report;
+        draft.usage={...draft.usage,
+          inputTokens:draft.usage.inputTokens+review.usage.inputTokens,
+          outputTokens:draft.usage.outputTokens+review.usage.outputTokens,
+          totalTokens:draft.usage.totalTokens+review.usage.totalTokens,
+        };
+      }else{
+        draft.revisionReport=unverifiedRevisionReport(context.revisionRequest,'이전 추천 답글이 없어 기존 답변을 기준으로 한 수정 여부를 확인할 수 없습니다.');
+      }
+    }
+    // Style checks and AI assessments cannot guarantee clinical correctness.
     return NextResponse.json(draft);
   }catch(error){
     return NextResponse.json({error:error instanceof Error&&/^(OpenAI 요청 오류|AI가 빈 답변)/.test(error.message)?error.message:'AI 추천 요청 중 연결 오류가 발생했습니다. 기존 초안은 유지됩니다.'},{status:503});

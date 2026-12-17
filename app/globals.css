@@ -312,3 +312,16 @@ button.toast-main:hover,button.toast-main:focus-visible{background:#3d4558;outli
  .new-comment-toast{bottom:calc(76px + env(safe-area-inset-bottom));right:12px;left:12px;max-width:none}
  .dashboard-feedback-toast{bottom:calc(185px + env(safe-area-inset-bottom));right:12px;left:12px}
 }
+
+
+/* Revision feedback: transparent status and reason, inside the AI suggestion. */
+.ai-revision-report{margin-top:12px;padding:12px 13px;border:1px solid #ddd9e4;border-left:3px solid #8791a3;border-radius:9px;background:#fff;font-size:13px;line-height:1.6;color:#484655;overflow-wrap:anywhere}
+.ai-revision-report.applied{border-left-color:#248465}
+.ai-revision-report.partial{border-left-color:#b57927}
+.ai-revision-report.not_applied{border-left-color:#bc4050}
+.ai-revision-report.unverified{border-left-color:#68798a}
+.ai-revision-report-title{display:flex;align-items:center;gap:7px}
+.ai-revision-report-title strong{color:inherit;font-size:14px}
+.ai-revision-report p{margin:7px 0 5px;color:#484655}
+.ai-revision-report-request{font-size:12px;color:#626474;margin-top:7px;white-space:pre-wrap}
+.ai-revision-report small{font-size:11px;color:#797989;display:block;margin-top:5px}
