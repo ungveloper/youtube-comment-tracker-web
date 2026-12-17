@@ -1,5 +1,5 @@
 import {formatSuggestedReply} from '@/lib/reply-format.mjs';
-import {auditMedicalReply,MEDICAL_REPLY_SYSTEM,MEDICAL_REWRITE_NOTE,medicalReplyInput,prepareMedicalContext} from '@/lib/medical-reply.mjs';
+import {applyExplicitRevisionSuffix,auditMedicalReply,isSimpleSuffixOnlyRequest,MEDICAL_REPLY_SYSTEM,MEDICAL_REWRITE_NOTE,medicalReplyInput,prepareMedicalContext} from '@/lib/medical-reply.mjs';
 import {NextRequest,NextResponse} from 'next/server';
 import {guard} from '@/lib/auth';
 
@@ -42,14 +42,24 @@ export async function POST(req:NextRequest){
     const models=(process.env.OPENAI_ALLOWED_MODELS||process.env.OPENAI_MODEL||'gpt-4.1-mini').split(',').map(s=>s.trim());
     const model=models.includes(body.model)?body.model:(process.env.OPENAI_MODEL||models[0]);
     const context=prepareMedicalContext(body);
+    // A literal suffix-only request is a deterministic edit of the existing
+    // recommendation: preserve the text and avoid an unnecessary AI call.
+    if(context.previousDraft&&isSimpleSuffixOnlyRequest(context.revisionRequest)){
+      const direct=applyExplicitRevisionSuffix(context.previousDraft,context.revisionRequest);
+      if(!auditMedicalReply(direct,context.revisionRequest).length){
+        return NextResponse.json({text:formatSuggestedReply(direct),usage:{inputTokens:0,outputTokens:0,totalTokens:0,model}});
+      }
+    }
     let draft=await createMedicalDraft(key,model,medicalReplyInput(context));
+    draft.text=applyExplicitRevisionSuffix(draft.text,context.revisionRequest);
     const firstUsage=draft.usage;
-    if(auditMedicalReply(draft.text).length){
+    if(auditMedicalReply(draft.text,context.revisionRequest).length){
       // Retry once rather than showing an obviously unsuitable hospital response.
       draft=await createMedicalDraft(key,model,medicalReplyInput(context,MEDICAL_REWRITE_NOTE));
+      draft.text=applyExplicitRevisionSuffix(draft.text,context.revisionRequest);
       draft.usage={...draft.usage,inputTokens:firstUsage.inputTokens+draft.usage.inputTokens,outputTokens:firstUsage.outputTokens+draft.usage.outputTokens,totalTokens:firstUsage.totalTokens+draft.usage.totalTokens};
     }
-    if(auditMedicalReply(draft.text).length){
+    if(auditMedicalReply(draft.text,context.revisionRequest).length){
       return NextResponse.json({error:'의료기관 답변 기준에 맞는 초안을 만들지 못했습니다. 다시 생성하거나 직접 작성해 주세요.'},{status:502});
     }
     // Style checks cannot guarantee clinical correctness; publishing always requires human review.

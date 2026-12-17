@@ -55,7 +55,7 @@ test('server enforces medical instructions, checks first output and revised outp
   assert.match(route,/instructions:MEDICAL_REPLY_SYSTEM/);
   assert.match(route,/prepareMedicalContext\(body\)/);
   assert.match(route,/medicalReplyInput\(context,MEDICAL_REWRITE_NOTE\)/);
-  assert.equal((route.match(/auditMedicalReply\(draft\.text\)/g)||[]).length,2);
+  assert.equal((route.match(/auditMedicalReply\(draft\.text,context\.revisionRequest\)/g)||[]).length,2);
   assert.match(route,/firstUsage\.inputTokens\+draft\.usage\.inputTokens/);
   assert.match(route,/status:502/);
   assert.match(route,/store:false/);
