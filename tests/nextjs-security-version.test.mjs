@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const root = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
-const expected = '16.4.4';
+const expected = '16.5.2';
 
 test('Next.js and matching eslint config are pinned to the security update', () => {
   assert.equal(root.dependencies.next, expected);
