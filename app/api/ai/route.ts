@@ -2,6 +2,7 @@ import {formatSuggestedReply} from '@/lib/reply-format.mjs';
 import {directRevisionReport,normalizeRevisionReview,reviewRevisionInput,REVISION_REVIEW_INSTRUCTIONS,REVISION_REVIEW_SCHEMA,unverifiedRevisionReport} from '@/lib/revision-feedback.mjs';
 import {applyExplicitRevisionSuffix,isSimpleSuffixOnlyRequest,MEDICAL_REPLY_SYSTEM,medicalReplyInput,prepareMedicalContext} from '@/lib/medical-reply.mjs';
 import {NextRequest,NextResponse} from 'next/server';
+import {validFeedback} from '@/lib/feedback-history.mjs';
 import {guard} from '@/lib/auth';
 
 const maxConcurrent=2;
@@ -31,13 +32,13 @@ async function createMedicalDraft(key:string,model:string,input:string):Promise<
 }
 
 /** Revision assessment is secondary: a failed review never discards a valid draft. */
-async function reviewMedicalRevision(key:string,model:string,request:string,previous:string,result:string){
+async function reviewMedicalRevision(key:string,model:string,request:string,previous:string,result:string,earlierRequests:string[]){
   const unverified=()=>({report:unverifiedRevisionReport(request),usage:{inputTokens:0,outputTokens:0,totalTokens:0}});
   try{
     const response=await fetch('https://api.openai.com/v1/responses',{
       method:'POST',
       headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},
-      body:JSON.stringify({model,instructions:REVISION_REVIEW_INSTRUCTIONS,input:reviewRevisionInput(previous,request,result),text:{format:REVISION_REVIEW_SCHEMA},store:false,max_output_tokens:260}),
+      body:JSON.stringify({model,instructions:REVISION_REVIEW_INSTRUCTIONS,input:reviewRevisionInput(previous,request,result,earlierRequests),text:{format:REVISION_REVIEW_SCHEMA},store:false,max_output_tokens:260}),
       cache:'no-store',
     });
     if(!response.ok)return unverified();
@@ -61,10 +62,13 @@ export async function POST(req:NextRequest){
     if(!String(body.original||'').trim())return NextResponse.json({error:'원댓글 내용이 없습니다.'},{status:400});
     const models=(process.env.OPENAI_ALLOWED_MODELS||process.env.OPENAI_MODEL||'gpt-4.1-mini').split(',').map(s=>s.trim());
     const model=models.includes(body.model)?body.model:(process.env.OPENAI_MODEL||models[0]);
+    if(!validFeedback(body.feedbackHistory??[],body.feedback??'')){
+      return NextResponse.json({error:'수정 요청 형식 또는 길이를 확인해 주세요. 요청당 1,200자, 누적 16,000자까지 가능합니다.'},{status:400});
+    }
     const context=prepareMedicalContext(body);
     // A literal suffix-only request is a deterministic edit of the existing
     // recommendation: preserve the text and avoid an unnecessary AI call.
-    if(context.previousDraft&&isSimpleSuffixOnlyRequest(context.revisionRequest)){
+    if(!context.earlierRequests.length&&context.previousDraft&&isSimpleSuffixOnlyRequest(context.revisionRequest)){
       const direct=applyExplicitRevisionSuffix(context.previousDraft,context.revisionRequest);
       if(direct.trim()){
         return NextResponse.json({text:formatSuggestedReply(direct),usage:{inputTokens:0,outputTokens:0,totalTokens:0,model},revisionReport:directRevisionReport(context.revisionRequest,context.previousDraft,direct)});
@@ -78,7 +82,7 @@ export async function POST(req:NextRequest){
     // Report only explicit operator feedback. No claim of verification for a failed review.
     if(context.revisionRequest.trim()){
       if(context.previousDraft.trim()){
-        const review=await reviewMedicalRevision(key,model,context.revisionRequest,context.previousDraft,draft.text);
+        const review=await reviewMedicalRevision(key,model,context.revisionRequest,context.previousDraft,draft.text,context.earlierRequests);
         draft.revisionReport=review.report;
         draft.usage={...draft.usage,
           inputTokens:draft.usage.inputTokens+review.usage.inputTokens,
@@ -90,7 +94,7 @@ export async function POST(req:NextRequest){
             const reminder=`The last attempt did not fully apply the OPERATOR revisionRequest: ${review.report.reason}. Re-edit previousDraft; prioritize all feasible changes from revisionRequest without reverting to default hospital formality. Preserve medical facts and publisher identity. Reply text only.`;
             const improved=await createMedicalDraft(key,model,medicalReplyInput(context,reminder));
             improved.text=applyExplicitRevisionSuffix(improved.text,context.revisionRequest);
-            const followup=await reviewMedicalRevision(key,model,context.revisionRequest,context.previousDraft,improved.text);
+            const followup=await reviewMedicalRevision(key,model,context.revisionRequest,context.previousDraft,improved.text,context.earlierRequests);
             const rank=(status:string)=>status==='applied'?3:status==='partial'?2:status==='not_applied'?1:0;
             if(rank(followup.report.status)>rank(review.report.status)){
               draft.text=improved.text;
