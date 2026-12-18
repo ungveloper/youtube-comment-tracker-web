@@ -3,7 +3,7 @@
 ## 구성
 - 신규 `lib/revision-feedback.mjs`: 코드 확인 결과 / AI 비교 평가 / 확인 불가 보고서 모델
 - 신규 `tests/revision-feedback-report.test.mjs`: 상태 판정, 가짜 성공 방지, 서버 및 UI 연결 검증
-- `app/api/ai/route.ts`: 명시적 피드백이 있고 기존 초안이 있는 경우에만 AI 비교 검토를 1회 추가 실행. 단순 `ㅋㅋ` 끝말 추가는 별도 API 호출 없이 코드 확인.
+- `app/api/ai/route.ts`: 명시적 피드백과 기존 초안이 있으면 AI가 수정 전후를 비교 검토합니다. 일부/미적용으로 판정되면 최대 한 번 추가 수정을 시도하고 필요 시 다시 비교합니다. 단순한 `ㅋㅋ` 끝말 추가 또는 `ㅋㅋㅋㅋ를 넣어봐`는 별도 API 호출 없이 직접 반영합니다.
 - `components/thread-card.tsx`: AI 추천 카드에서 요청 내용, 반영 상태, 구체적 사유를 표시.
 - `lib/types.ts`: 선택적인 `revisionReport` 응답 및 IndexedDB 이력 타입.
 - `app/globals.css`: 결과 안내 가독성 스타일.

@@ -56,15 +56,14 @@ test('ordinary new generation still follows medical channel identity and formal 
   assert.match(MEDICAL_REPLY_SYSTEM,/NEVER a viewer/);
 });
 
-test('route honours manual edit while retaining original auditing, retry and safe failure',()=>{
+test('route honours operator edits without treating style as a blocking error',()=>{
   const route=file('app/api/ai/route.ts');
   assert.match(route,/applyExplicitRevisionSuffix\(draft\.text,context\.revisionRequest\)/);
-  assert.equal((route.match(/auditMedicalReply\(draft\.text,context\.revisionRequest\)/g)||[]).length,2);
-  assert.match(route,/medicalReplyInput\(context,MEDICAL_REWRITE_NOTE\)/);
   assert.match(route,/isSimpleSuffixOnlyRequest\(context\.revisionRequest\)/);
   assert.match(route,/applyExplicitRevisionSuffix\(context\.previousDraft,context\.revisionRequest\)/);
   assert.match(route,/inputTokens:0,outputTokens:0,totalTokens:0/);
-  assert.match(route,/status:502/);
+  assert.doesNotMatch(route,/status:502/);
+  assert.doesNotMatch(route,/auditMedicalReply\(draft\.text/);
   assert.match(route,/guard\(req,true\)/);
 });
 

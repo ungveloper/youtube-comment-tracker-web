@@ -1,6 +1,6 @@
 import {formatSuggestedReply} from '@/lib/reply-format.mjs';
 import {directRevisionReport,normalizeRevisionReview,reviewRevisionInput,REVISION_REVIEW_INSTRUCTIONS,REVISION_REVIEW_SCHEMA,unverifiedRevisionReport} from '@/lib/revision-feedback.mjs';
-import {applyExplicitRevisionSuffix,auditMedicalReply,isSimpleSuffixOnlyRequest,MEDICAL_REPLY_SYSTEM,MEDICAL_REWRITE_NOTE,medicalReplyInput,prepareMedicalContext} from '@/lib/medical-reply.mjs';
+import {applyExplicitRevisionSuffix,isSimpleSuffixOnlyRequest,MEDICAL_REPLY_SYSTEM,medicalReplyInput,prepareMedicalContext} from '@/lib/medical-reply.mjs';
 import {NextRequest,NextResponse} from 'next/server';
 import {guard} from '@/lib/auth';
 
@@ -66,22 +66,15 @@ export async function POST(req:NextRequest){
     // recommendation: preserve the text and avoid an unnecessary AI call.
     if(context.previousDraft&&isSimpleSuffixOnlyRequest(context.revisionRequest)){
       const direct=applyExplicitRevisionSuffix(context.previousDraft,context.revisionRequest);
-      if(!auditMedicalReply(direct,context.revisionRequest).length){
+      if(direct.trim()){
         return NextResponse.json({text:formatSuggestedReply(direct),usage:{inputTokens:0,outputTokens:0,totalTokens:0,model},revisionReport:directRevisionReport(context.revisionRequest,context.previousDraft,direct)});
       }
     }
-    let draft=await createMedicalDraft(key,model,medicalReplyInput(context));
+    const draft=await createMedicalDraft(key,model,medicalReplyInput(context));
     draft.text=applyExplicitRevisionSuffix(draft.text,context.revisionRequest);
-    const firstUsage=draft.usage;
-    if(auditMedicalReply(draft.text,context.revisionRequest).length){
-      // Retry once rather than showing an obviously unsuitable hospital response.
-      draft=await createMedicalDraft(key,model,medicalReplyInput(context,MEDICAL_REWRITE_NOTE));
-      draft.text=applyExplicitRevisionSuffix(draft.text,context.revisionRequest);
-      draft.usage={...draft.usage,inputTokens:firstUsage.inputTokens+draft.usage.inputTokens,outputTokens:firstUsage.outputTokens+draft.usage.outputTokens,totalTokens:firstUsage.totalTokens+draft.usage.totalTokens};
-    }
-    if(auditMedicalReply(draft.text,context.revisionRequest).length){
-      return NextResponse.json({error:'의료기관 답변 기준에 맞는 초안을 만들지 못했습니다. 다시 생성하거나 직접 작성해 주세요.'},{status:502});
-    }
+    // Hospital style is guidance, not a reject filter. Keep the editable draft;
+    // do NOT return 502 solely for laughter, emoji, slang or other tone differences.
+    // The person operating the channel reviews content before YouTube publication.
     // Report only explicit operator feedback. No claim of verification for a failed review.
     if(context.revisionRequest.trim()){
       if(context.previousDraft.trim()){
@@ -92,6 +85,24 @@ export async function POST(req:NextRequest){
           outputTokens:draft.usage.outputTokens+review.usage.outputTokens,
           totalTokens:draft.usage.totalTokens+review.usage.totalTokens,
         };
+        if(review.report.source==='ai'&&(review.report.status==='partial'||review.report.status==='not_applied')){
+          try{
+            const reminder=`The last attempt did not fully apply the OPERATOR revisionRequest: ${review.report.reason}. Re-edit previousDraft; prioritize all feasible changes from revisionRequest without reverting to default hospital formality. Preserve medical facts and publisher identity. Reply text only.`;
+            const improved=await createMedicalDraft(key,model,medicalReplyInput(context,reminder));
+            improved.text=applyExplicitRevisionSuffix(improved.text,context.revisionRequest);
+            const followup=await reviewMedicalRevision(key,model,context.revisionRequest,context.previousDraft,improved.text);
+            const rank=(status:string)=>status==='applied'?3:status==='partial'?2:status==='not_applied'?1:0;
+            if(rank(followup.report.status)>rank(review.report.status)){
+              draft.text=improved.text;
+              draft.revisionReport=followup.report;
+            }
+            draft.usage={...draft.usage,
+              inputTokens:draft.usage.inputTokens+improved.usage.inputTokens+followup.usage.inputTokens,
+              outputTokens:draft.usage.outputTokens+improved.usage.outputTokens+followup.usage.outputTokens,
+              totalTokens:draft.usage.totalTokens+improved.usage.totalTokens+followup.usage.totalTokens,
+            };
+          }catch{/* A failed optional revision retry must not discard the usable first draft. */}
+        }
       }else{
         draft.revisionReport=unverifiedRevisionReport(context.revisionRequest,'이전 추천 답글이 없어 기존 답변을 기준으로 한 수정 여부를 확인할 수 없습니다.');
       }

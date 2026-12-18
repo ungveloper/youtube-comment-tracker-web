@@ -40,24 +40,25 @@ test('no-comments case uses title and expanded description, not invented transcr
   assert.deepEqual(context.previousApprovedChannelStyleExamples,[]);
 });
 
-test('informal examples are ignored; medical examples stay as style only',()=>{
+test('real channel answers with casual expressions are retained as style examples',()=>{
   const context=prepareMedicalContext({original:'안녕하세요',examples:[
     {question:'정말요?',answer:'ㅋㅋ 저도 신기합니다😅'},
     {question:'검사는 어떻게 하나요?',answer:'증상과 진찰 결과에 따라 필요한 검사가 달라질 수 있습니다.'},
+    {question:'빈 글',answer:'   '},
   ]});
-  assert.equal(context.previousApprovedChannelStyleExamples.length,1);
-  assert.match(context.previousApprovedChannelStyleExamples[0].answer,/진찰 결과/);
-  assert.doesNotMatch(JSON.stringify(context.previousApprovedChannelStyleExamples),/ㅋㅋ|😅/u);
+  assert.equal(context.previousApprovedChannelStyleExamples.length,2);
+  assert.match(context.previousApprovedChannelStyleExamples[0].answer,/ㅋㅋ/);
+  assert.match(context.examplesStatus,/실제 채널/);
 });
 
-test('server enforces medical instructions, checks first output and revised output, aggregates retry usage',()=>{
+test('medical prompt guides initial replies, but API never rejects usable draft on style alone',()=>{
   const route=source('app/api/ai/route.ts');
   assert.match(route,/instructions:MEDICAL_REPLY_SYSTEM/);
   assert.match(route,/prepareMedicalContext\(body\)/);
-  assert.match(route,/medicalReplyInput\(context,MEDICAL_REWRITE_NOTE\)/);
-  assert.equal((route.match(/auditMedicalReply\(draft\.text,context\.revisionRequest\)/g)||[]).length,2);
-  assert.match(route,/firstUsage\.inputTokens\+draft\.usage\.inputTokens/);
-  assert.match(route,/status:502/);
+  assert.match(route,/const context=prepareMedicalContext\(body\)/);
+  assert.doesNotMatch(route,/auditMedicalReply\(draft\.text/);
+  assert.doesNotMatch(route,/status:502/);
+  assert.match(route,/draft\.revisionReport=review\.report/);
   assert.match(route,/store:false/);
 });
 
