@@ -27,7 +27,7 @@ test('AI followup prompt is inside recommendation card, not a separate sibling',
  const textarea=file.indexOf('<Textarea id={`draft-',feedback);
  assert.ok(start>=0 && feedback>start && textarea>feedback);
  assert.match(file,/<div className="ai-feedback">[\s\S]*?placeholder="예: [^"]+"\/><\/div><\/div>}<Textarea/);
- assert.match(file,/placeholder="예: 앞 문장을 유지하고 마지막에 ㅋㅋ를 붙여줘"/);
+ assert.match(file,/placeholder="예: 더 짧고 친근하게 작성해 줘"/);
  assert.doesNotMatch(file,/\}<\/div>\}\{generation&&<div className="ai-feedback"/);
 });
 test('recommendation feedback visually belongs to AI card',()=>{
