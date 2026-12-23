@@ -4,7 +4,7 @@ import {notify} from './ytct-toast';
 import React,{useEffect,useMemo,useRef,useState} from 'react';import {usePathname} from 'next/navigation';import {useTracker} from './tracker-provider';
 import type {Video} from '@/lib/types';import {visibleBatch,runBatch} from '@/lib/bulk-ai';import type {BulkState} from '@/lib/bulk-ai';import {threadStatus,searchThreads} from '@/lib/thread-logic';import {dateLabel} from '@/lib/utils';
 import {Button} from './ui/button';import {Badge} from './ui/badge';import {Input} from './ui/input';import {ThreadCard} from './thread-card';import type {ThreadCardHandle} from './thread-card';
-import {Clapperboard,Search,X,Filter,RefreshCw,Clock3,Inbox,Sparkles,Square,ChevronRight} from 'lucide-react';
+import {Play,Clapperboard,Search,X,Filter,RefreshCw,Clock3,Inbox,Sparkles,Square,ChevronRight} from 'lucide-react';
 import {hasChannelReply,latestOwnReplyAt,formatCount} from '@/lib/comment-views';
 type MainTab='excluded'|'all'|'unanswered'|'waiting'|'answered';type VideoFilter='waiting'|'completed'|'all';type Sort='latest'|'oldest'|'most'|'least';
 function compareVideos(a:Video,b:Video,sort:Sort,counts:Map<string,number>){if(sort==='most')return (counts.get(b.id)||0)-(counts.get(a.id)||0)||b.publishedAt.localeCompare(a.publishedAt);if(sort==='least')return (counts.get(a.id)||0)-(counts.get(b.id)||0)||b.publishedAt.localeCompare(a.publishedAt);return sort==='oldest'?a.publishedAt.localeCompare(b.publishedAt):b.publishedAt.localeCompare(a.publishedAt)}
@@ -113,7 +113,20 @@ export function Dashboard(){const t=useTracker();const route=usePathname();const
     {tab==='answered'&&<p className="answered-caption">내 채널이 작성한 답글을 원댓글·작성자·영상 제목·답글 내용으로 검색할 수 있습니다. 새 대댓글로 다시 대기 중인 스레드도 포함됩니다.</p>}
     <div className="thread-list">{visibleCommentThreads.map(th=><ThreadCard key={th.id} focused={focusTarget===th.id} ref={instance=>{if(instance)aiCardRefs.current.set(th.id,instance);else aiCardRefs.current.delete(th.id)}} thread={th} video={allVideoMap.get(th.videoId)} onSubmitted={handleSubmitted}/>)}</div>
     {!filteredThreads.length&&<Empty text={t.sync.working?'댓글을 확인하는 중입니다.':tab==='answered'?'검색 조건에 맞는 내가 답글한 댓글이 없습니다.':tab==='excluded'?'조건에 맞는 답글 불필요 댓글이 없습니다.':'현재 조건에 맞는 답글 대기 댓글이 없습니다.'}/>}{filteredThreads.length>visibleThreads&&<div className="load-more"><Button variant="outline" onClick={()=>setVisibleThreads(s=>s+20)}>{tab==='answered'?'내 답글':'댓글'} 20개 더 보기</Button></div>}</>}
-  {selected&&<div className="panel-shade" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}><section className="detail-panel" style={{'--panel-width':`${width}px`} as React.CSSProperties}><div className="resize-handle" title="드래그하여 크기 조절" onMouseDown={e=>{e.preventDefault();resizing.current=true;document.body.classList.add('resizing')}}/><div className="panel-head"><div className="min-w-0"><strong>영상 댓글</strong><p className="truncate muted text-xs">{selectedVideo?.title||selected}</p></div><Button variant="ghost" size="icon" aria-label="닫기" onClick={()=>setSelected(null)}><X/></Button></div><div className="panel-filter">{([{id:'waiting',text:'답글 대기'},{id:'completed',text:'답글 완료'},{id:'all',text:'전체'}] as const).map(f=><button key={f.id} className={videoFilter===f.id?'chip active':'chip'} onClick={()=>setVideoFilter(f.id)}>{f.text}</button>)}<Button variant="ghost" size="sm" className="ml-auto" onClick={()=>void t.refreshVideo(selected)}><RefreshCw size={14}/> 새로고침</Button></div><div className="panel-body"><div className="panel-caption">댓글 {formatCount(selectedThreads.length)}건 {t.sync.threadsDone?'':'· 수집 진행 중'}</div>{selectedThreads.map(th=><ThreadCard key={th.id} thread={th} video={selectedVideo} hideVideoInfo onSubmitted={handleSubmitted}/>)}{!selectedThreads.length&&<Empty text="표시할 댓글이 없습니다."/>}</div></section></div>}
+  {selected&&<div className="panel-shade" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}><section className="detail-panel" style={{'--panel-width':`${width}px`} as React.CSSProperties}><div className="resize-handle" title="드래그하여 크기 조절" onMouseDown={e=>{e.preventDefault();resizing.current=true;document.body.classList.add('resizing')}}/><div className="panel-head">
+    <a className="panel-video" href={`https://www.youtube.com/watch?v=${encodeURIComponent(selected)}`}
+       target="_blank" rel="noopener noreferrer" title={selectedVideo?.title||selected}
+       aria-label={`${selectedVideo?.title||selected} YouTube에서 영상 재생 (새 탭)`}>
+      <span className="panel-preview">
+        <img src={selectedVideo?.thumbnail||`https://i.ytimg.com/vi/${encodeURIComponent(selected)}/hqdefault.jpg`}
+          alt="" onError={e=>{e.currentTarget.hidden=true}} key={selectedVideo?.thumbnail||selected}/>
+        <Play aria-hidden="true" size={24} fill="currentColor"/>
+      </span>
+      <span className="min-w-0"><strong>영상 댓글</strong>
+        <span className="panel-video-title muted text-xs">{selectedVideo?.title||selected}</span>
+      </span>
+    </a>
+    <Button variant="ghost" size="icon" aria-label="닫기" onClick={()=>setSelected(null)}><X/></Button></div><div className="panel-filter">{([{id:'waiting',text:'답글 대기'},{id:'completed',text:'답글 완료'},{id:'all',text:'전체'}] as const).map(f=><button key={f.id} className={videoFilter===f.id?'chip active':'chip'} onClick={()=>setVideoFilter(f.id)}>{f.text}</button>)}<Button variant="ghost" size="sm" className="ml-auto" onClick={()=>void t.refreshVideo(selected)}><RefreshCw size={14}/> 새로고침</Button></div><div className="panel-body"><div className="panel-caption">댓글 {formatCount(selectedThreads.length)}건 {t.sync.threadsDone?'':'· 수집 진행 중'}</div>{selectedThreads.map(th=><ThreadCard key={th.id} thread={th} video={selectedVideo} hideVideoInfo onSubmitted={handleSubmitted}/>)}{!selectedThreads.length&&<Empty text="표시할 댓글이 없습니다."/>}</div></section></div>}
  </div>
 }
 function Empty({text}:{text:string}){return <div className="empty"><Inbox size={32}/><p>{text}</p></div>}
