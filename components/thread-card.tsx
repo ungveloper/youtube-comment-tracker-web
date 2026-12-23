@@ -1,9 +1,10 @@
 'use client';
 import {pendingIds} from '@/lib/ytct-token.mjs';
+import {aiVersion,manualVersion,recordGeneration,canReplaceEditor} from '@/lib/draft-state.mjs';
 import {notify} from './ytct-toast';
 import {formatSuggestedReply} from '@/lib/reply-format.mjs';
 import React,{forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react';import {useTracker} from '@/components/tracker-provider';
-import type {Thread,Video,Comment,AiResult} from '@/lib/types';import {threadStatus,findExamples} from '@/lib/thread-logic';import {api,dateLabel} from '@/lib/utils';import {draftKey,historyKey,storageDelete,storageGet,storageSet,saveAiHistory} from '@/lib/client-store';
+import type {Thread,Video,Comment,AiResult} from '@/lib/types';import {threadStatus,findExamples} from '@/lib/thread-logic';import {api,dateLabel} from '@/lib/utils';import {draftKey,historyKey,storageDelete,storageGet,saveComposer,saveAiHistory} from '@/lib/client-store';
 import {Badge} from '@/components/ui/badge';import {Button} from '@/components/ui/button';import {Input} from '@/components/ui/input';import {Textarea} from '@/components/ui/textarea';
 import {Sparkles,RefreshCw,Send,ChevronDown,ChevronUp,ExternalLink,Trash2,Pencil,Check,RotateCcw,Info,CheckCircle2,AlertTriangle} from 'lucide-react';
 import {formatCount} from '@/lib/comment-views';
@@ -30,53 +31,66 @@ export const ThreadCard=forwardRef<ThreadCardHandle,ThreadCardProps>(function Th
  const [loadedKey,setLoadedKey]=useState('');
  const ready=loadedKey===historyKey(owner,thread.id);
  const [confirmSetting]=useState(()=>typeof window==='undefined'?true:localStorage.getItem('ytct:confirm')!=='false');
- useEffect(()=>{let live=true;(async()=>{const saved=await storageGet<string>(draftKey(owner,thread.id));const source=await storageGet<string>(sourceKey);const past=await storageGet<AiResult[]>(historyKey(owner,thread.id));if(live){appliedDraft.current=saved?source||'':'';setDraft(saved||'');draftRef.current=saved||'';setHistory(past||[]);setGeneration(past?.at(-1)||null);setFeedback('');setLoadedKey(historyKey(owner,thread.id))}})();return()=>{live=false}},[owner,thread.id,sourceKey]);
+ useEffect(()=>{let live=true;(async()=>{const saved=await storageGet<string>(draftKey(owner,thread.id));const source=await storageGet<string>(sourceKey);const past=await storageGet<AiResult[]>(historyKey(owner,thread.id));if(live){appliedDraft.current=source||'';setDraft(saved||'');draftRef.current=saved||'';setHistory(past||[]);setGeneration(past?.at(-1)||null);setFeedback('');setLoadedKey(historyKey(owner,thread.id))}})();return()=>{live=false}},[owner,thread.id,sourceKey]);
  const resetRecommendations=async()=>{
-  if(!ready||aiBusy||!window.confirm('이 댓글의 AI 추천 기록과 수정 요청을 모두 지울까요? 작성 중인 답글은 유지됩니다.'))return;
+  if(!ready||aiBusy||sending||!window.confirm('이 댓글의 AI 추천 기록과 수정 요청을 모두 지울까요? 작성 중인 답글은 유지됩니다.'))return;
   appliedDraft.current='';void storageDelete(sourceKey);
   setHistory([]);setGeneration(null);setFeedback('');setError('');
   await storageDelete(historyKey(owner,thread.id));
  };
- const updateDraft=(text:string,fromAI=false)=>{
-  if(fromAI||!text.trim()){
-   appliedDraft.current=fromAI?text:'';
-   void storageSet(sourceKey,appliedDraft.current);
-  }
-  draftRef.current=text;setDraft(text);void storageSet(draftKey(owner,thread.id),text)};
+ const writeVersion=(version:{text:string;source:string},next?:AiResult[])=>{
+  draftRef.current=version.text;
+  appliedDraft.current=version.source;
+  setDraft(version.text);
+  void saveComposer(owner,thread.id,version.text,version.source,next).then(ok=>{
+   if(!ok)setError('브라우저에 초안을 저장하지 못했습니다. 새로고침 전에 답글을 복사해 주세요.');
+  });
+ };
+ const updateDraft=(text:string)=>writeVersion(manualVersion(text,appliedDraft.current));
+ const restoreVersion=(version:{text:string;source:string},item?:AiResult)=>{
+  if(aiBusy||sending||!ready)return;
+  if(draft.trim()&&draft!==version.text&&!window.confirm('작성 중인 답글을 선택한 버전으로 바꿀까요?'))return;
+  writeVersion(version);
+  if(item)setGeneration(item);
+ };
  const videoUrl=`https://www.youtube.com/watch?v=${encodeURIComponent(thread.videoId)}`;
  const commentUrl=`https://www.youtube.com/watch?v=${encodeURIComponent(thread.videoId)}&lc=${encodeURIComponent(thread.id)}`;
  const aiGenerate=async(skipExisting=false):Promise<AiGenerationStatus>=>{
   // Check persisted results too, in case the component has only just mounted.
   if(thread.excluded)return 'skipped';
   if(skipExisting){
-   if(generation)return 'skipped';
+   if(generation||draftRef.current.trim())return 'skipped';
    const saved=await storageGet<AiResult[]>(historyKey(owner,thread.id));
-   if(saved?.length)return 'skipped';
+   if(saved?.length||(await storageGet<string>(draftKey(owner,thread.id)))?.trim())return 'skipped';
   }
   if(!ready&&(!skipExisting||generation||history.length))return 'failed';
+  if(sending||draftRef.current.length>10000){
+   setError('답글 등록을 마치거나 본문을 10,000자 이내로 줄여 주세요.');return 'failed';
+  }
   if(!validFeedback(requests,feedback)){
    setError('누적 수정 요청이 16,000자 한도를 넘습니다. 요청을 줄이거나 추천 기록을 초기화해 주세요.');
    return 'failed';
   }
   if(aiBusy||concurrentAi>=2){setError('AI 답글은 최대 2개까지 동시에 생성할 수 있습니다.');return 'failed'}
   concurrentAi++;setAiBusy(true);setError('');const originalDraft=draftRef.current;
+  const before=manualVersion(originalDraft,appliedDraft.current);
   try{
    const model=localStorage.getItem('ytct:model')||tracker.status?.defaultModel||'gpt-4.1-mini';
    const instructions=localStorage.getItem('ytct:prompt')||'';
    const relevantReplies=thread.replies.filter(r=>!thread.excludedIds?.includes(r.id));
    const examples=findExamples(tracker.threads,owner,thread.videoId,[thread.top.text,...relevantReplies.slice(-3).map(r=>r.text)].join(' '));
-   const result=await api<AiResult>('/api/ai',{method:'POST',body:JSON.stringify({videoId:thread.videoId,model,instructions,original:thread.excludedIds?.includes(thread.top.id)?relevantReplies.filter(r=>r.authorChannelId!==owner).map(r=>r.text).join('\n'):thread.top.text,videoTitle:video?.title||'',videoDescription:video?.description||'',conversation:[thread.top,...relevantReplies].map(c=>({speaker:c.authorChannelId===owner?'channel':c.author,text:c.text})),examples,previous:generation?.text||'',feedback,feedbackHistory:requests})});
+   const result=await api<AiResult>('/api/ai',{method:'POST',body:JSON.stringify({videoId:thread.videoId,model,instructions,original:thread.excludedIds?.includes(thread.top.id)?relevantReplies.filter(r=>r.authorChannelId!==owner).map(r=>r.text).join('\n'):thread.top.text,videoTitle:video?.title||'',videoDescription:video?.description||'',conversation:[thread.top,...relevantReplies].map(c=>({speaker:c.authorChannelId===owner?'channel':c.author,text:c.text})),examples,previous:originalDraft,feedback,feedbackHistory:requests})});
    if(result.styleWarning)notify({message:result.styleWarning,error:true});
    tracker.recordUsage(result.usage);
    result.feedbackLog=appendFeedback(requests,feedback);
-   const next=[...history,result].slice(-3);
+   const next:AiResult[]=recordGeneration(history,result,before);
    setHistory(next);setGeneration(result);
-   await saveAiHistory(owner,thread.id,next);
-   // Follow-up generation replaces only an untouched AI-created draft.
-   // Never overwrite a manually edited answer, even if a suggestion changes.
-   const previousSuggestion=generation?formatSuggestedReply(generation.text):'';
-   const draftWasPreviousSuggestion=Boolean(previousSuggestion)&&originalDraft===previousSuggestion;
-   if(draftRef.current===originalDraft&&(!originalDraft.trim()||draftWasPreviousSuggestion))updateDraft(formatSuggestedReply(result.text),true);
+   if(canReplaceEditor(originalDraft,draftRef.current)){
+    writeVersion(aiVersion(result),next);
+   }else{
+    await saveAiHistory(owner,thread.id,next);
+    notify({message:'작성 중인 답글을 유지했습니다. 새 추천은 AI 기록에서 불러올 수 있습니다.'});
+   }
    setFeedback('');
    return 'created';
   }catch(e){setError(e instanceof Error?e.message:'AI 응답 오류');return 'failed'}
@@ -141,28 +155,48 @@ export const ThreadCard=forwardRef<ThreadCardHandle,ThreadCardProps>(function Th
    <div className="comment-identity"><CommentAvatar src={thread.top.authorAvatar} name={thread.top.author}/><div className="min-w-0"><strong>{thread.top.author}</strong><div className="tiny-info">좋아요 {thread.top.likeCount.toLocaleString('ko-KR')} · 기존 답글 {formatCount(thread.totalReplyCount)}개</div></div><div className="comment-identity-actions">{thread.top.authorChannelId!==owner&&<span className="ytct-row-actions">{renderExclusion(thread.top,false)}<button type="button" className="moderation-icon-button" aria-label={`${thread.top.author} 원댓글 숨기기`} title="원댓글 숨기기" disabled={!!moderating||sending||!owner} onClick={()=>void moderateComment(thread.top)}>{moderating===thread.top.id?<RefreshCw size={15} className="animate-spin"/>:<Trash2 size={15}/>}</button></span>}<a className="small-link" href={commentUrl} target="_blank" rel="noreferrer" title="YouTube 댓글로 이동"><ExternalLink size={15}/></a></div></div>
    <div className="comment-body">{thread.top.text}</div>
    {thread.replies.length>0&&<div className="reply-list"><button type="button" className="text-button" onClick={()=>setShowReplies(v=>!v)}>{showReplies?<ChevronUp size={15}/>:<ChevronDown size={15}/>} 대화 내역 {formatCount(thread.replies.length)}개 {showReplies?'접기':'펼치기'}</button>{showReplies&&<div className="replies-expanded">{thread.replies.map(reply=><div key={reply.id} className={reply.authorChannelId===owner?'reply-line mine':'reply-line'}><div className="reply-heading"><strong>{reply.author}</strong>{reply.authorChannelId===owner&&<Badge kind="success">내 채널</Badge>}<time>{dateLabel(reply.publishedAt)}</time>{reply.authorChannelId!==owner&&<span className="ytct-row-actions">{renderExclusion(reply,true)}<button type="button" className="moderation-icon-button" aria-label={`${reply.author} 대댓글 숨기기`} title="대댓글 숨기기" disabled={!!moderating||sending||!owner} onClick={()=>void moderateComment(reply,thread.id)}>{moderating===reply.id?<RefreshCw size={14} className="animate-spin"/>:<Trash2 size={14}/>}</button></span>}</div>{editing===reply.id?<div className="mt-2"><Textarea value={editText} onChange={e=>setEditText(e.target.value)} disabled={sending}/><div className="flex gap-2 justify-end mt-2"><Button variant="outline" size="sm" onClick={()=>setEditing(null)}>취소</Button><Button size="sm" disabled={sending||!editText.trim()} onClick={()=>void manageReply('update',reply)}><Check size={14}/> 저장</Button></div></div>:<p className="whitespace-pre-wrap wrap-anywhere">{reply.text}</p>}{reply.authorChannelId===owner&&editing!==reply.id&&<div className="flex gap-3 mt-2"><button className="text-button" onClick={()=>{setEditing(reply.id);setEditText(reply.text)}}><Pencil size={13}/> 수정</button><button className="text-button text-red-600" onClick={()=>void manageReply('delete',reply)}><Trash2 size={13}/> 삭제</button></div>}</div>)}</div>}</div>}
-   {!thread.excluded&&<div className="reply-composer"><div className="reply-composer-heading"><span className="reply-composer-icon"><Pencil size={16}/></span><label htmlFor={`draft-${thread.id}`}>답글 작성</label></div>{generation&&<div className="ai-suggestion"><div className="flex gap-2 items-center justify-between"><strong><Sparkles size={15}/> AI 추천 답글</strong></div><p className="whitespace-pre-wrap">{formatSuggestedReply(generation.text)}</p><div className="flex justify-between items-center gap-2 flex-wrap"><span className="tiny-info">입력 {generation.usage.inputTokens.toLocaleString('ko-KR')} · 출력 {generation.usage.outputTokens.toLocaleString('ko-KR')} 토큰</span></div>{history.length>1&&<div className="flex flex-wrap gap-2 mt-2">{history.map((item,i)=><button key={i} className="history-pill" disabled={aiBusy} onClick={()=>setGeneration(item)}><RotateCcw size={11}/> 이전 결과 {i+1}</button>)}</div>}{generation.revisionReport&&<div className={`ai-revision-report ${generation.revisionReport.status}`} role="status" aria-live="polite"><div className="ai-revision-report-title">{generation.revisionReport.status==='applied'?<CheckCircle2 size={16}/>:generation.revisionReport.status==='unverified'?<Info size={16}/>:<AlertTriangle size={16}/>}<strong>{generation.revisionReport.status==='applied'?(generation.revisionReport.source==='automatic'?'수정 요청 적용 확인':'수정 요청 적용 — AI 검토'):generation.revisionReport.status==='partial'?'수정 요청 일부만 반영':generation.revisionReport.status==='not_applied'?'수정 요청 미반영':'수정 요청 반영 여부 확인 필요'}</strong></div><p>{generation.revisionReport.reason}</p><div className="ai-revision-report-request">요청: {generation.revisionReport.request}</div>{generation.revisionReport.source==='ai'&&<small>AI 비교 검토 결과이며, 최종 반영 여부는 답글을 직접 확인해 주세요.</small>}</div>}<div className="ai-feedback">
-     {requests.length>0&&<div className="flex flex-wrap items-start justify-between gap-2">
-       <details className="min-w-0 flex-1 text-sm">
-         <summary className="cursor-pointer font-medium text-purple-800">누적 수정 요청 {requests.length}건</summary>
-         <ol className="mt-2 list-decimal space-y-1 pl-5 whitespace-pre-wrap [overflow-wrap:anywhere]">
-           {requests.map((request,index)=><li key={index}>{request}</li>)}
-         </ol>
-         <p className="text-xs">서로 충돌하는 요청은 최근 요청을 우선합니다. 이전 결과를 선택해도 요청은 유지됩니다.</p>
-       </details>
-       <button type="button" className="text-xs underline muted" disabled={aiBusy} onClick={resetRecommendations}>추천 기록 초기화</button>
-     </div>}
-     <label className="text-xs muted" htmlFor={`feedback-${thread.id}`}>{requests.length?'추가 수정 요청 (선택)':'현재 AI 추천을 수정할 내용 (선택)'}</label>
-     <div className="flex flex-wrap items-center gap-2">
-       <div className="min-w-0 grow basis-64">
-         <Input id={`feedback-${thread.id}`} value={feedback} disabled={aiBusy} maxLength={1200} onChange={e=>setFeedback(e.target.value)} placeholder="예: 더 짧고 친근하게 작성해 줘"/>
-       </div>
-       <div className="ml-auto flex flex-wrap justify-end gap-2">
-         {generateButton}
-         <Button variant="outline" type="button" onClick={()=>updateDraft(formatSuggestedReply(generation.text),true)}>이 추천 적용</Button>
-       </div>
+   {!thread.excluded&&<div className="reply-composer">
+     <div className="reply-composer-heading">
+       <span className="reply-composer-icon"><Pencil size={16}/></span>
+       <label htmlFor={`draft-${thread.id}`}>답글 작성</label>
+       {aiBusy&&<span className="tiny-info" role="status">AI 작성 중…</span>}
      </div>
-   </div></div>}<Textarea id={`draft-${thread.id}`} placeholder="답글을 입력하거나 AI 추천을 받아보세요…" value={draft} disabled={sending} onChange={e=>updateDraft(e.target.value)}/><div className="flex items-center justify-between gap-2 flex-wrap"><span className="tiny-info">입력 내용 자동 저장</span><div className="flex items-center gap-2">{!generation&&generateButton}<Button size="sm" disabled={sending||aiBusy||!ready||!draft.trim()||!thread.canReply||!current.pending} onClick={()=>void send()}>{sending?<RefreshCw size={14} className="animate-spin"/>:<Send size={14}/>} 등록</Button></div></div>{error&&<p className="error-text mt-2" role="alert">{error}</p>}{doneMessage&&<p className="success-text mt-2" role="status">{doneMessage}</p>}{!current.pending&&<p className="tiny-info">이 스레드는 답글 완료 상태입니다. 기존 내 답글은 위의 대화 내역에서 수정하거나 삭제할 수 있습니다.</p>}{!thread.canReply&&<p className="error-text">현재 YouTube에서 이 댓글에 답글을 등록할 수 없습니다.</p>}</div>}
+     <Textarea id={`draft-${thread.id}`} placeholder="답글을 입력하거나 AI 추천을 받아보세요…"
+       value={draft} disabled={sending||!ready} readOnly={aiBusy} aria-busy={aiBusy}
+       onChange={e=>updateDraft(e.target.value)}/>
+     {generation&&<div className="ai-feedback mb-3">
+       <label className="text-xs muted" htmlFor={`feedback-${thread.id}`}>AI에 요청할 수정 사항 (선택)</label>
+       <div className="flex flex-wrap items-center gap-2">
+         <div className="min-w-0 grow basis-48">
+           <Input id={`feedback-${thread.id}`} value={feedback} disabled={aiBusy||sending} maxLength={1200}
+             onChange={e=>setFeedback(e.target.value)} placeholder="예: 더 짧고 친근하게 작성해 줘"/>
+         </div>
+         <div className="ml-auto">{generateButton}</div>
+       </div>
+       <details className="text-sm min-w-0">
+         <summary className="cursor-pointer text-xs text-zinc-500">
+           AI 기록{requests.length>0?` · 수정 요청 ${requests.length}건`:''}
+           {generation.revisionReport&&generation.revisionReport.status!=='applied'&&<span className="ml-2 text-amber-800">반영 여부 확인 필요</span>}
+         </summary>
+         <div className="mt-3 space-y-3">
+           <div className="flex flex-wrap gap-2">
+             {history.map((item,index)=><React.Fragment key={index}>
+               {item.before&&<button type="button" className="history-pill" disabled={aiBusy||sending}
+                 onClick={()=>{if(item.before)restoreVersion(item.before)}}><RotateCcw size={12}/> {index+1}차 생성 전 작성본</button>}
+               <button type="button" className="history-pill" disabled={aiBusy||sending}
+                 onClick={()=>restoreVersion(aiVersion(item),item)}><RotateCcw size={12}/> AI 초안 {index+1}</button>
+             </React.Fragment>)}
+           </div>
+           <span className="tiny-info">입력 {generation.usage.inputTokens.toLocaleString('ko-KR')} · 출력 {generation.usage.outputTokens.toLocaleString('ko-KR')} 토큰</span>
+           {requests.length>0&&<ol className="list-decimal pl-5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+             {requests.map((request,index)=><li key={index}>{request}</li>)}
+           </ol>}
+           {generation.revisionReport&&<div className={`ai-revision-report ${generation.revisionReport.status}`} role="status" aria-live="polite"><div className="ai-revision-report-title">{generation.revisionReport.status==='applied'?<CheckCircle2 size={16}/>:generation.revisionReport.status==='unverified'?<Info size={16}/>:<AlertTriangle size={16}/>}<strong>{generation.revisionReport.status==='applied'?(generation.revisionReport.source==='automatic'?'수정 요청 적용 확인':'수정 요청 적용 — AI 검토'):generation.revisionReport.status==='partial'?'수정 요청 일부만 반영':generation.revisionReport.status==='not_applied'?'수정 요청 미반영':'수정 요청 반영 여부 확인 필요'}</strong></div><p>{generation.revisionReport.reason}</p><div className="ai-revision-report-request">요청: {generation.revisionReport.request}</div>{generation.revisionReport.source==='ai'&&<small>AI 비교 검토 결과이며, 최종 반영 여부는 답글을 직접 확인해 주세요.</small>}</div>}
+           <button type="button" className="text-xs underline muted" disabled={aiBusy||sending} onClick={resetRecommendations}>추천 기록 초기화</button>
+         </div>
+       </details>
+     </div>}
+     <div className="flex items-center justify-between gap-2 flex-wrap"><span className="tiny-info">입력 내용 자동 저장</span><div className="flex items-center gap-2">{!generation&&generateButton}<Button size="sm" disabled={sending||aiBusy||!ready||!draft.trim()||!thread.canReply||!current.pending} onClick={()=>void send()}>{sending?<RefreshCw size={14} className="animate-spin"/>:<Send size={14}/>} 등록</Button></div></div>{error&&<p className="error-text mt-2" role="alert">{error}</p>}{doneMessage&&<p className="success-text mt-2" role="status">{doneMessage}</p>}{!current.pending&&<p className="tiny-info">이 스레드는 답글 완료 상태입니다. 기존 내 답글은 위의 대화 내역에서 수정하거나 삭제할 수 있습니다.</p>}{!thread.canReply&&<p className="error-text">현재 YouTube에서 이 댓글에 답글을 등록할 수 없습니다.</p>}</div>}
    {thread.excluded&&error&&<p role="alert">{error}</p>}
  </article>;
 });

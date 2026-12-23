@@ -12,3 +12,21 @@ export const historyKey=(channelId:string,commentId:string)=>`ai:${channelId}:${
 export async function loadSnapshot(channelId:string):Promise<Snapshot|undefined>{const snapshot=await storageGet<Snapshot>(cacheKey(channelId));if(!snapshot)return undefined;if(!snapshot.lastSynced||Date.now()-snapshot.lastSynced>MAX_AGE){await storageDelete(cacheKey(channelId));return undefined;}return snapshot;}
 export async function clearDrafts(channelId:string){try{const conn=await db();await new Promise<void>((resolve,reject)=>{const tx=conn.transaction(STORE,'readwrite');const store=tx.objectStore(STORE);const req=store.openKeyCursor();req.onsuccess=()=>{const cursor=req.result;if(!cursor)return;const key=String(cursor.key);if(key.startsWith(`draft:${channelId}:`)||key.startsWith(`ai:${channelId}:`))store.delete(key);cursor.continue()};tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error)})}catch{}}
 export async function saveAiHistory(channelId:string,threadId:string,history:AiResult[]){await storageSet(historyKey(channelId,threadId),history.slice(-3))}
+
+// Keep the two legacy keys readable while committing both values together.
+export async function saveComposer(channelId:string,threadId:string,text:string,source:string,history?:AiResult[]){
+  try{
+    const conn=await db();
+    const key=draftKey(channelId,threadId);
+    await new Promise<void>((resolve,reject)=>{
+      const tx=conn.transaction(STORE,'readwrite');
+      const store=tx.objectStore(STORE);
+      store.put(text,key);
+      store.put(source,key+':source');
+      if(history)store.put(history.slice(-3),historyKey(channelId,threadId));
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error);
+    });
+    return true;
+  }catch{return false}
+}

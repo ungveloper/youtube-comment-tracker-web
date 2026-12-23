@@ -50,7 +50,8 @@ test('write order and applied draft provenance',()=>{
  assert.match(route,/catch\{warning=failure\}/);
  const card=read('components/thread-card.tsx');
  assert.match(card,/appliedDraft:appliedDraft.current/);
- assert.match(card,/updateDraft\(formatSuggestedReply\(generation.text\),true\)/);
+ assert.ok(card.includes('appliedDraft.current=version.source'));
+ assert.ok(card.includes('writeVersion(manualVersion(text,appliedDraft.current))'));
  assert.match(card,/updateDraft\(e.target.value\)/);
 });
 test('toast timeout, dismissal and separate action are connected',()=>{

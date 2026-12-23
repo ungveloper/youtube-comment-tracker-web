@@ -67,12 +67,11 @@ test('route honours operator edits without treating style as a blocking error',(
   assert.match(route,/guard\(req,true\)/);
 });
 
-test('frontend sends previous recommendation and feedback and updates only untouched draft',()=>{
+test('regeneration sends the live editor and protects changes made while waiting',()=>{
   const card=file('components/thread-card.tsx');
-  assert.match(card,/previous:generation\?\.text\|\|'',feedback/);
-  assert.match(card,/const draftWasPreviousSuggestion=/);
-  assert.match(card,/originalDraft===previousSuggestion/);
-  assert.match(card,/draftRef\.current===originalDraft/);
-  assert.match(card,/updateDraft\(formatSuggestedReply\(result\.text\),true\)/);
-  assert.match(card,/setFeedback\(''\)/);
+  assert.ok(card.includes('previous:originalDraft,feedback,feedbackHistory:requests'));
+  assert.ok(card.includes('const originalDraft=draftRef.current'));
+  assert.ok(card.includes('canReplaceEditor(originalDraft,draftRef.current)'));
+  assert.ok(card.includes('writeVersion(aiVersion(result),next)'));
+  assert.ok(card.includes("setFeedback('')"));
 });
