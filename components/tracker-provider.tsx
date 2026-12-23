@@ -1,4 +1,6 @@
 'use client';
+import {useExclusions} from './use-exclusions';
+import {ToastStack} from './ytct-toast';
 import React,{createContext,useCallback,useContext,useEffect,useMemo,useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import type {Channel,Thread,Video,ApiPage,Usage} from '@/lib/types';
@@ -10,7 +12,7 @@ import {verifiedNewViewerEvents} from '@/lib/comment-freshness.mjs';
 import type {VerifiedNewViewerEvent} from '@/lib/comment-freshness.mjs';
 type Status={authorized:boolean;configured:boolean;youtubeReady?:boolean;aiReady?:boolean;defaultModel?:string;allowedModels?:string[]};
 type SyncState={phase:string;videosFetched:number;threadsFetched:number;videosDone:boolean;threadsDone:boolean;working:boolean;quota:number;lastRun?:number};
-type TrackerContextType={status:Status|null;booting:boolean;channel:Channel|null;connected:boolean;connecting:boolean;videos:Video[];threads:Thread[];sync:SyncState;error:string;newIds:Set<string>;newEvents:VerifiedNewViewerEvent[];sessionUsage:Usage&{calls:number};login:(password:string)=>Promise<void>;logout:()=>Promise<void>;retryChannel:()=>Promise<void>;refresh:()=>Promise<void>;refreshVideo:(videoId:string)=>Promise<void>;upsertThread:(threadId:string,replies:Thread['replies'])=>void;moderateComment:(commentId:string,parentId?:string)=>void;clearCache:()=>Promise<void>;deleteDrafts:()=>Promise<void>;recordUsage:(u:Usage)=>void;markSeen:(id:string)=>void;};
+type TrackerContextType={work:ReturnType<typeof useExclusions>;status:Status|null;booting:boolean;channel:Channel|null;connected:boolean;connecting:boolean;videos:Video[];threads:Thread[];sync:SyncState;error:string;newIds:Set<string>;newEvents:VerifiedNewViewerEvent[];sessionUsage:Usage&{calls:number};login:(password:string)=>Promise<void>;logout:()=>Promise<void>;retryChannel:()=>Promise<void>;refresh:()=>Promise<void>;refreshVideo:(videoId:string)=>Promise<void>;upsertThread:(threadId:string,replies:Thread['replies'])=>void;moderateComment:(commentId:string,parentId?:string)=>void;clearCache:()=>Promise<void>;deleteDrafts:()=>Promise<void>;recordUsage:(u:Usage)=>void;markSeen:(id:string)=>void;};
 const initialSync:SyncState={phase:'대기 중',videosFetched:0,threadsFetched:0,videosDone:false,threadsDone:false,working:false,quota:0};
 const TrackerContext=createContext<TrackerContextType|null>(null);
 const cacheDelay=750;
@@ -189,8 +191,9 @@ export function TrackerProvider({children}:{children:React.ReactNode}){
   const markSeen=(id:string)=>setNewIds(old=>{const next=new Set(old);next.delete(id);return next});
   useEffect(()=>{const channel=new BroadcastChannel('ytct:reply');channel.onmessage=(ev)=>{if(ev.data?.type==='moderated'&&ev.data?.channelId===channelRef.current?.id&&typeof ev.data.commentId==='string'){moderateComment(ev.data.commentId,ev.data.parentId);return;}if(ev.data?.type==='changed'&&ev.data?.channelId===channelRef.current?.id&&ev.data?.threadId){if(Array.isArray(ev.data.replies))upsertThread(ev.data.threadId,ev.data.replies);else void refreshVideo(ev.data.videoId)}};return()=>channel.close()},[upsertThread,refreshVideo,moderateComment]);
   // Callbacks close over the latest channel/authorization state; do not memoize with missing dependencies.
-  const value:TrackerContextType={status,booting,channel,connected,connecting,videos,threads,sync,error,newIds,newEvents,sessionUsage,login,logout,retryChannel,refresh,refreshVideo,upsertThread,moderateComment,clearCache,deleteDrafts,recordUsage,markSeen};
-  return <TrackerContext.Provider value={value}>{children}</TrackerContext.Provider>;
+  const work=useExclusions(connected?channel?.id||'':'',threads);
+  const value:TrackerContextType={work,status,booting,channel,connected,connecting,videos,threads:work.visible,sync,error,newIds,newEvents,sessionUsage,login,logout,retryChannel,refresh,refreshVideo,upsertThread,moderateComment,clearCache,deleteDrafts,recordUsage,markSeen};
+  return <TrackerContext.Provider value={value}><ToastStack key={channel?.id||'guest'}/>{children}</TrackerContext.Provider>;
 }
 export function useTracker(){const context=useContext(TrackerContext);if(!context)throw new Error('Missing TrackerProvider');return context;}
 export function useSummary(){const {videos,threads,channel,sync}=useTracker();return useMemo(()=>stats(videos,threads,channel?.id||'',sync.threadsDone),[videos,threads,channel?.id,sync.threadsDone]);}

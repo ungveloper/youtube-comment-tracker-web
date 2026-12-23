@@ -325,3 +325,15 @@ button.toast-main:hover,button.toast-main:focus-visible{background:#3d4558;outli
 .ai-revision-report p{margin:7px 0 5px;color:#484655}
 .ai-revision-report-request{font-size:12px;color:#626474;margin-top:7px;white-space:pre-wrap}
 .ai-revision-report small{font-size:11px;color:#797989;display:block;margin-top:5px}
+
+.ytct-stack{position:fixed;top:calc(env(safe-area-inset-top,0px) + 14px);left:50%;transform:translateX(-50%);z-index:1000;width:min(520px,94vw);display:grid;justify-items:center;gap:8px;pointer-events:none}
+.ytct-toast{pointer-events:auto;touch-action:none;user-select:none;display:flex;align-items:center;gap:12px;padding:10px 14px;background:#232633;color:white;box-shadow:0 6px 24px #191b2930;border-radius:14px;font-size:14px;line-height:1.5;cursor:pointer;max-width:100%;overflow-wrap:anywhere;animation:ytct-in .14s ease-out}
+.ytct-toast.is-error{background:#852235;cursor:default;touch-action:auto}
+.ytct-toast button{flex-shrink:0;color:white;font-weight:650;padding:5px;text-decoration:underline}
+@keyframes ytct-in{from{opacity:0;transform:translateY(-8px)}}
+@media(prefers-reduced-motion:reduce){.ytct-toast{animation:none}}
+.ytct-learning{display:grid;gap:16px;min-width:0}
+.ytct-learning textarea{width:100%;min-height:88px;border:1px solid #ddd;border-radius:12px;padding:12px}
+.ytct-learning label,.ytct-learning summary{cursor:pointer}
+.ytct-sample{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid #eee;padding:10px 0;font-size:14px}
+@media(max-width:760px){.sidebar .sidebar-nav{overflow-x:auto;justify-content:flex-start}.sidebar .sidebar-nav .nav-link{flex:1 0 auto;padding-inline:8px}}

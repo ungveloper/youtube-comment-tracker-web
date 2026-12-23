@@ -1,73 +1,36 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect} from 'react';
 import {usePathname,useRouter} from 'next/navigation';
-import {ChevronRight,MessageCircle,X} from 'lucide-react';
 import {useTracker} from './tracker-provider';
 import {threadStatus} from '@/lib/thread-logic';
 import {hasChannelReply,formatCount} from '@/lib/comment-views';
+import {notify} from './ytct-toast';
 
-type Notice={target:string;count:number};
-const noticeKey=(channelId:string)=>`ytct:pendingNotice:v3:${channelId}`;
-const deliveredKey=(channelId:string)=>`ytct:notified:v3:${channelId}`;
-function readNotice(channelId:string):Notice|null{
- try{
-  const value=JSON.parse(sessionStorage.getItem(noticeKey(channelId))||'null') as Notice|null;
-  return value&&typeof value.target==='string'&&value.target.length>0&&Number.isInteger(value.count)&&value.count>0?value:null;
- }catch{return null;}
-}
-function readDelivered(channelId:string):string[]{
- try{
-  const value=JSON.parse(sessionStorage.getItem(deliveredKey(channelId))||'[]') as unknown;
-  return Array.isArray(value)?value.filter((id):id is string=>typeof id==='string'):[];
- }catch{return [];}
-}
-
-// Mounted by Shell on every route. The notice survives sidebar navigation and page refresh
-// within this browser tab; only the destination button or X acknowledges it.
 export function NewCommentNotice(){
  const t=useTracker();const router=useRouter();const route=usePathname();
- const [notice,setNotice]=useState<Notice|null>(null);
- const [noticeChannel,setNoticeChannel]=useState('');
  useEffect(()=>{
-  const channelId=t.channel?.id;
-  if(!channelId){setNotice(null);setNoticeChannel('');return;}
-  const restored=readNotice(channelId);
-  const delivered=readDelivered(channelId);
-  // Only actual verified poll events qualify; NEW badges and cached thread IDs do not.
-  const deliveredSet=new Set(delivered);
-  const byId=new Map(t.threads.map(th=>[th.id,th]));
-  const arrived=t.newEvents.filter(event=>!deliveredSet.has(event.id)&&byId.has(event.threadId));
-  for(const event of arrived)deliveredSet.add(event.id);
-  sessionStorage.setItem(deliveredKey(channelId),JSON.stringify([...deliveredSet].slice(-1000)));
-  if(!arrived.length){
-   // Restore only when mounting or changing channels; never resurrect a dismissed notice.
-   if(noticeChannel!==channelId){setNotice(restored);setNoticeChannel(channelId);}
-   return;
-  }
-  const newest=arrived.sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt))[0];
-  if(!newest)return;
-  const next={target:newest.threadId,count:(restored?.count||0)+arrived.length};
-  sessionStorage.setItem(noticeKey(channelId),JSON.stringify(next));
-  setNotice(next);setNoticeChannel(channelId);
- },[t.channel?.id,t.newEvents,t.threads,noticeChannel]);
- const dismiss=()=>{
-  if(t.channel?.id)sessionStorage.removeItem(noticeKey(t.channel.id));
-  setNotice(null);
- };
- const openNewComment=()=>{
-  if(!notice)return;
-  const id=notice.target;
-  const current=t.threads.find(th=>th.id===id);
-  const destination=current&&!threadStatus(current,t.channel?.id||'').pending&&hasChannelReply(current,t.channel?.id||'')?'/answered':'/';
-  sessionStorage.setItem('ytct:focusThread',id);
-  localStorage.setItem('ytct:lastView',destination);
-  dismiss();
-  if(route===destination)window.dispatchEvent(new Event('ytct:focus-thread'));
-  else router.push(destination);
- };
- if(!notice||!t.connected)return null;
- return <div className="toast toast-interactive new-comment-toast" role="status" aria-live="polite">
-  <button type="button" className="toast-main" onClick={openNewComment} aria-label="새 댓글로 이동"><MessageCircle size={18}/><span className="toast-message">{`새로운 댓글 또는 대댓글 ${formatCount(notice.count)}건이 발견되었습니다.\n눌러서 해당 댓글 확인하기`}</span><ChevronRight size={17}/></button>
-  <button className="toast-dismiss" type="button" aria-label="알림 닫기" onClick={dismiss}><X size={14}/></button>
- </div>;
+   const channel=t.channel?.id;
+   if(!channel||!t.work.ready||t.work.offline||!t.newEvents.length)return;
+   const key='ytct:notified:v3:'+channel;
+   let delivered=new Set<string>();
+   try{delivered=new Set(JSON.parse(sessionStorage.getItem(key)||'[]'))}catch{}
+   const byId=new Map(t.threads.map(th=>[th.id,th]));
+   const fresh=t.newEvents.filter(e=>byId.has(e.threadId)&&!delivered.has(e.id));
+   if(!fresh.length)return;
+   fresh.forEach(e=>delivered.add(e.id));
+   sessionStorage.setItem(key,JSON.stringify([...delivered].slice(-1000)));
+   const arrived=fresh.filter(e=>!byId.get(e.threadId)?.excluded)
+     .sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt));
+   if(!arrived.length)return;
+   const id=arrived[0].threadId;
+   const current=byId.get(id);
+   const destination=current&&!threadStatus(current,channel).pending&&hasChannelReply(current,channel)?'/answered':'/';
+   notify({key:'new',message:'새 댓글 또는 대댓글 '+formatCount(arrived.length)+'건',label:'확인하기',run:()=>{
+     sessionStorage.setItem('ytct:focusThread',id);
+     localStorage.setItem('ytct:lastView',destination);
+     if(route===destination)window.dispatchEvent(new Event('ytct:focus-thread'));
+     else router.push(destination);
+   }});
+ },[t.channel?.id,t.newEvents,t.threads,t.work.ready,t.work.offline,route,router]);
+ return null;
 }

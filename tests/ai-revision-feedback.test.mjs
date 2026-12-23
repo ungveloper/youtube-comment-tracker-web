@@ -73,6 +73,6 @@ test('frontend sends previous recommendation and feedback and updates only untou
   assert.match(card,/const draftWasPreviousSuggestion=/);
   assert.match(card,/originalDraft===previousSuggestion/);
   assert.match(card,/draftRef\.current===originalDraft/);
-  assert.match(card,/updateDraft\(formatSuggestedReply\(result\.text\)\)/);
+  assert.match(card,/updateDraft\(formatSuggestedReply\(result\.text\),true\)/);
   assert.match(card,/setFeedback\(''\)/);
 });

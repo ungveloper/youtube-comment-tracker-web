@@ -1,3 +1,5 @@
+import {store,configured} from '@/lib/ytct-store';
+import {ownChannel} from '@/lib/youtube';
 import {formatSuggestedReply} from '@/lib/reply-format.mjs';
 import {directRevisionReport,normalizeRevisionReview,reviewRevisionInput,REVISION_REVIEW_INSTRUCTIONS,REVISION_REVIEW_SCHEMA,unverifiedRevisionReport} from '@/lib/revision-feedback.mjs';
 import {applyExplicitRevisionSuffix,isSimpleSuffixOnlyRequest,MEDICAL_REPLY_SYSTEM,medicalReplyInput,prepareMedicalContext} from '@/lib/medical-reply.mjs';
@@ -66,6 +68,14 @@ export async function POST(req:NextRequest){
       return NextResponse.json({error:'수정 요청 형식 또는 길이를 확인해 주세요. 요청당 1,200자, 누적 16,000자까지 가능합니다.'},{status:400});
     }
     const context=prepareMedicalContext(body);
+    let styleWarning:string|undefined;
+    if(configured){
+      try{
+        const channel=await ownChannel();
+        const style=await store(channel.id).style(String(body.videoId||''));
+        if(style)context.preferredStyleNotes+='\nSecondary style hints only. Explicit operator edits, facts and channel identity take precedence. Manual notes override inferred patterns. Never infer clinical facts from style.\n'+style;
+      }catch{styleWarning='문체 기록을 불러오지 못해 기존 기준으로 추천했습니다.'}
+    }
     // A literal suffix-only request is a deterministic edit of the existing
     // recommendation: preserve the text and avoid an unnecessary AI call.
     if(!context.earlierRequests.length&&context.previousDraft&&isSimpleSuffixOnlyRequest(context.revisionRequest)){
@@ -112,7 +122,7 @@ export async function POST(req:NextRequest){
       }
     }
     // Style checks and AI assessments cannot guarantee clinical correctness.
-    return NextResponse.json(draft);
+    return NextResponse.json({...draft,styleWarning});
   }catch(error){
     return NextResponse.json({error:error instanceof Error&&/^(OpenAI 요청 오류|AI가 빈 답변)/.test(error.message)?error.message:'AI 추천 요청 중 연결 오류가 발생했습니다. 기존 초안은 유지됩니다.'},{status:503});
   }finally{inflight--;}
