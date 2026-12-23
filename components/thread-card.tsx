@@ -162,7 +162,7 @@ export const ThreadCard=forwardRef<ThreadCardHandle,ThreadCardProps>(function Th
        {aiBusy&&<span className="tiny-info" role="status">AI 작성 중…</span>}
      </div>
      <Textarea id={`draft-${thread.id}`} placeholder="답글을 입력하거나 AI 추천을 받아보세요…"
-       value={draft} disabled={sending||!ready} readOnly={aiBusy} aria-busy={aiBusy}
+       value={draft} disabled={sending||!ready||aiBusy} aria-busy={aiBusy}
        onChange={e=>updateDraft(e.target.value)}/>
      {generation&&<div className="ai-feedback mb-3">
        <label className="text-xs muted" htmlFor={`feedback-${thread.id}`}>AI에 요청할 수정 사항 (선택)</label>

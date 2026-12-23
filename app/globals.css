@@ -154,6 +154,7 @@
 }
 .reply-composer-heading label{font-size:15px;font-weight:750;color:#303947;cursor:text}
 .reply-composer textarea{background:#fff;border-color:#cbd6e3;line-height:1.75}
+.reply-composer textarea[aria-busy="true"]{background-color:#f3f4f6;color:#4b5563;-webkit-text-fill-color:#4b5563;opacity:1;cursor:progress}
 .reply-composer textarea:focus-visible{border-color:#c82d43;outline:2px solid #f9cdd5;outline-offset:1px}
 .reply-composer .tiny-info{color:#667384}
 
