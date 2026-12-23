@@ -2,8 +2,7 @@
 import {useState,useRef,useCallback,useEffect,useMemo} from 'react';
 import type {Thread} from '@/lib/types';
 import {api} from '@/lib/utils';
-import {threadStatus} from '@/lib/thread-logic';
-import {fingerprint,revision} from '@/lib/ytct-token.mjs';
+import {fingerprint,revision,exclusionKeys,itemKey,withExclusions} from '@/lib/ytct-token.mjs';
 import {notify} from './ytct-toast';
 
 export function useExclusions(channel:string,threads:Thread[]){
@@ -33,7 +32,7 @@ export function useExclusions(channel:string,threads:Thread[]){
     window.addEventListener('ytct:refresh-exclusions',refresh);
     return ()=>{serial.current++;clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('ytct:refresh-exclusions',refresh)};
   },[load]);
-  const revisions=useMemo(()=>threads.map(t=>threadStatus(t,channel).pending?revision(channel,t):''),[threads,channel]);
+  const revisions=useMemo(()=>threads.flatMap(t=>exclusionKeys(channel,t)),[threads,channel]);
   useEffect(()=>{
     let live=true;
     const next=new Map<string,Promise<string>>();
@@ -53,12 +52,12 @@ export function useExclusions(channel:string,threads:Thread[]){
   },[revisions]);
   const synced=state?.channel===channel;
   const ready=synced&&revisions.every(s=>!s||lookup.has(s));
-  const visible=useMemo(()=>threads.map((t,i)=>{
-    const token=lookup.get(revisions[i]);
-    return token&&synced&&state?.tokens.has(token)?{...t,excluded:true}:t;
-  }),[threads,revisions,lookup,synced,state]);
-  async function toggle(t:Thread,exclude:boolean){
-    const token=lookup.get(revision(channel,t));
+  const visible=useMemo<Thread[]>(()=>synced&&state
+    ?threads.map(t=>withExclusions(t,channel,lookup,state.tokens))
+    :threads,[threads,channel,lookup,synced,state]);
+  const keyFor=(t:Thread,id:string)=>t.legacyExclusion?revision(channel,t):itemKey(channel,t,id);
+  async function toggle(t:Thread,id:string,exclude:boolean){
+    const token=lookup.get(keyFor(t,id));
     if(!token||active.current.has(token))return;
     active.current.add(token);serial.current++;setBusy([...active.current]);
     try{
@@ -69,10 +68,11 @@ export function useExclusions(channel:string,threads:Thread[]){
         if(exclude)tokens.add(token);else tokens.delete(token);
         return {...old,tokens};
       });
-      notify(exclude?{message:'답글 불필요로 이동했습니다.',label:'실행 취소',run:()=>void toggle(t,false)}:{message:'답글 대기로 복원했습니다.'});
-    }catch(e){notify({error:true,message:(e as Error).message})}
+      notify(exclude?{message:'답글 불필요로 이동했습니다.',label:'실행 취소',run:()=>void toggle(t,id,false)}:{message:'답글 대기로 복원했습니다.'});
+      return true;
+    }catch(e){notify({error:true,message:(e as Error).message});return false}
     finally{active.current.delete(token);setBusy([...active.current]);void load()}
   }
   return {visible,ready,offline:state?.error??false,toggle,
-    isBusy:(t:Thread)=>busy.includes(lookup.get(revision(channel,t))||'')};
+    isBusy:(t:Thread,id:string)=>busy.includes(lookup.get(keyFor(t,id))||'')};
 }

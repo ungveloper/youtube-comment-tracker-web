@@ -19,7 +19,7 @@ export function NewCommentNotice(){
    if(!fresh.length)return;
    fresh.forEach(e=>delivered.add(e.id));
    sessionStorage.setItem(key,JSON.stringify([...delivered].slice(-1000)));
-   const arrived=fresh.filter(e=>!byId.get(e.threadId)?.excluded)
+   const arrived=fresh.filter(e=>!byId.get(e.threadId)?.excludedIds?.includes(e.id))
      .sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt));
    if(!arrived.length)return;
    const id=arrived[0].threadId;

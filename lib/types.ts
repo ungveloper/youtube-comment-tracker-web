@@ -9,6 +9,8 @@ export type Comment = {
 };
 export type Thread = {
   excluded?:boolean;
+  excludedIds?:string[];
+  legacyExclusion?:boolean;
   id: string; videoId: string; top: Comment; replies: Comment[];
   totalReplyCount: number; checkedAt: number; canReply: boolean;
 };
