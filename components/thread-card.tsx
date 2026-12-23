@@ -86,11 +86,11 @@ export const ThreadCard=forwardRef<ThreadCardHandle,ThreadCardProps>(function Th
  const send=async()=>{if(sending||!draft.trim())return;if(confirmSetting&&!window.confirm('이 답글을 YouTube에 등록하시겠습니까?'))return;
   setSending(true);setError('');const lockName=`ytct:reply:${owner}:${thread.id}`;
   try{const post=async()=>{
-    const result=await api<{ok:boolean;warning?:string;replies?:Comment[]}>('/api/replies',{method:'POST',body:JSON.stringify({action:'create',parentId:thread.id,text:draft.trim(),appliedDraft:appliedDraft.current,videoId:thread.videoId})});
+    const result=await api<{ok:boolean;warning?:string;reply?:{id:string};replies?:Comment[]}>('/api/replies',{method:'POST',body:JSON.stringify({action:'create',parentId:thread.id,text:draft.trim(),appliedDraft:appliedDraft.current,videoId:thread.videoId})});
     if(result.warning)notify({message:result.warning,error:true});
-    if(result.replies)tracker.upsertThread(thread.id,result.replies);
-    else{void tracker.refreshVideo(thread.videoId);notify({message:'등록은 완료됐습니다. 댓글 목록을 다시 확인하고 있습니다.',error:true})}
-    appliedDraft.current='';await storageDelete(sourceKey);await storageDelete(draftKey(owner,thread.id));draftRef.current='';setDraft('');setDoneMessage('답글이 등록되었습니다.');try{const bc=new BroadcastChannel('ytct:reply');bc.postMessage({type:'changed',channelId:owner,threadId:thread.id,videoId:thread.videoId,replies:result.replies});bc.close()}catch{}onSubmitted?.();};
+    if(result.replies)tracker.upsertThread(thread.id,result.replies,result.reply?.id);
+    tracker.recheckVideo(thread.videoId);
+    appliedDraft.current='';await storageDelete(sourceKey);await storageDelete(draftKey(owner,thread.id));draftRef.current='';setDraft('');setDoneMessage('답글이 등록되었습니다.');try{const bc=new BroadcastChannel('ytct:reply');bc.postMessage({type:'changed',channelId:owner,threadId:thread.id,videoId:thread.videoId,replies:result.replies,postedId:result.reply?.id});bc.close()}catch{}onSubmitted?.();};
    // Navigator locks serialize writes across tabs of the same browser profile.
    if(navigator.locks?.request)await navigator.locks.request(lockName,{ifAvailable:true},async lock=>{if(!lock)throw new Error('다른 탭에서 이 댓글에 답글을 등록하고 있습니다.');await post()});else await post();
   }catch(e){setError(e instanceof Error?e.message:'답글 등록 실패. 최신 댓글을 확인한 뒤 재시도하세요.')}finally{setSending(false)}};
@@ -123,7 +123,9 @@ export const ThreadCard=forwardRef<ThreadCardHandle,ThreadCardProps>(function Th
      <button type="button" className={restore?'ytct-skip-icon restoring':'ytct-skip-icon'}
        title={title} aria-label={`${comment.author} ${isReply?'대댓글':'원댓글'} ${label}`}
        disabled={sending||aiBusy||!!moderating||!tracker.work.ready||tracker.work.offline||busy}
-       onClick={()=>void tracker.work.toggle(thread,comment.id,!restore).then(ok=>{if(ok&&!restore&&actionable.size===(thread.excludedIds?.length||0)+1)tracker.markSeen(thread.id)})}>
+       onClick={()=>void tracker.work.toggle(thread,comment.id,!restore).then(ok=>{if(!ok||restore)return;
+         tracker.recheckVideo(thread.videoId);
+         if(actionable.size===(thread.excludedIds?.length||0)+1)tracker.markSeen(thread.id)})}>
        {busy?<RefreshCw size={16} className="animate-spin"/>:restore?<RotateCcw size={17}/>:<CheckCircle2 size={18} strokeWidth={2.4}/>}
      </button>
    );

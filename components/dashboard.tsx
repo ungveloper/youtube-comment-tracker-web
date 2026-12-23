@@ -1,4 +1,5 @@
 'use client';
+import {shouldCloseWaitingVideo} from '@/lib/video-queue.mjs';
 import {notify} from './ytct-toast';
 import React,{useEffect,useMemo,useRef,useState} from 'react';import {usePathname} from 'next/navigation';import {useTracker} from './tracker-provider';
 import type {Video} from '@/lib/types';import {visibleBatch,runBatch} from '@/lib/bulk-ai';import type {BulkState} from '@/lib/bulk-ai';import {threadStatus,searchThreads} from '@/lib/thread-logic';import {dateLabel} from '@/lib/utils';
@@ -28,6 +29,11 @@ export function Dashboard(){const t=useTracker();const route=usePathname();const
  const selectedThreads=useMemo(()=>t.threads.filter(th=>th.videoId===selected&&(videoFilter==='all'||!th.excluded&&threadStatus(th,t.channel?.id||'').pending===(videoFilter==='waiting'))).sort((a,b)=>b.top.publishedAt.localeCompare(a.top.publishedAt)),[t.threads,selected,videoFilter,t.channel?.id]);
  useEffect(()=>{setVisibleVideos(30);setVisibleThreads(20)},[tab]);
  useEffect(()=>{if(!selected)return;void refreshVideo(selected)},[selected,refreshVideo]);
+ useEffect(()=>{
+   if(!shouldCloseWaitingVideo(tab,selected,countMap))return;
+   const frame=requestAnimationFrame(()=>setSelected(open=>open===selected?null:open));
+   return ()=>cancelAnimationFrame(frame);
+ },[tab,selected,countMap]);
  useEffect(()=>{localStorage.setItem('ytct:panelWidth',String(width))},[width]);
  useEffect(()=>{const onMove=(e:MouseEvent)=>{if(resizing.current)setWidth(Math.max(430,Math.min(window.innerWidth-260,window.innerWidth-e.clientX)))};const onUp=()=>{resizing.current=false;document.body.classList.remove('resizing')};window.addEventListener('mousemove',onMove);window.addEventListener('mouseup',onUp);return()=>{window.removeEventListener('mousemove',onMove);window.removeEventListener('mouseup',onUp)}},[]);
  // Recover navigation after changing from another sidebar route, without reloading the app.

@@ -1,3 +1,4 @@
+import {includePosted} from '@/lib/video-queue.mjs';
 import {store} from '@/lib/ytct-store';
 import {NextRequest,NextResponse} from 'next/server';
 import {guard} from '@/lib/auth';import {ownChannel,repliesAll,verifyOwnedReply,youtube,safeError,ApiError,commentFrom} from '@/lib/youtube';
@@ -13,6 +14,7 @@ export async function POST(req:NextRequest){const denied=await guard(req,true);i
     const channel=await ownChannel();key=String(parentId||replyId);
     if(locks.has(key))throw new ApiError('같은 댓글에 대한 다른 작업이 진행 중입니다.',409,'duplicate_request');locks.add(key);
     let result:any;
+    let createdReplies:Awaited<ReturnType<typeof repliesAll>>|undefined;
     let video=typeof body.videoId==='string'?body.videoId:'';
     const db=store(channel.id);
     const failure='YouTube 처리는 완료됐지만 학습 DB 반영에 실패했습니다. 답글을 다시 등록하지 마세요. 설정에서 학습 기록을 확인하세요.';
@@ -29,6 +31,13 @@ export async function POST(req:NextRequest){const denied=await guard(req,true);i
       const current=threadStatus({id:String(parentId),videoId:original.snippet.videoId,top:commentFrom(original.snippet.topLevelComment),replies:full,totalReplyCount:full.length,checkedAt:Date.now(),canReply:true},channel.id);
       if(!current.pending)throw new ApiError('이미 답글 처리가 완료된 댓글입니다. 최신 목록을 확인하세요.',409,'already_answered');
       result=await youtube('comments',{part:'snippet'},{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({snippet:{parentId,textOriginal:String(text).trim()}})});
+      if(result?.id){
+        const saved=commentFrom(result);
+        const posted={...saved,parentId:String(parentId),authorChannelId:channel.id,
+          author:saved.author||channel.title,text:String(text).trim(),
+          publishedAt:saved.publishedAt||new Date().toISOString()};
+        createdReplies=includePosted(full,posted);
+      }
     }else{
       let existing:Awaited<ReturnType<typeof verifyOwnedReply>>;
       try{existing=await verifyOwnedReply(String(replyId),channel.id);}catch(error){
@@ -69,9 +78,9 @@ export async function POST(req:NextRequest){const denied=await guard(req,true);i
     const actualParent=String(parentId||result?.snippet?.parentId||'');
     // The mutation has already succeeded. A failed post-write read must not report
     // the successful delete/update as a failed mutation and cause duplicate retries.
-    let replies;
+    let replies=createdReplies;
     let refreshRequired=false;
-    if(actualParent){try{replies=await repliesAll(actualParent);}catch{refreshRequired=true;}}
+    if(actualParent&&!createdReplies){try{replies=await repliesAll(actualParent);}catch{refreshRequired=true;}}
     return NextResponse.json({ok:true,warning,reply:result?.id?{id:result.id}:result,replies,refreshRequired});
   }catch(e){const x=safeError(e);return NextResponse.json({error:x.error,code:x.code},{status:x.status})}finally{if(key)locks.delete(key)}
 }

@@ -1,4 +1,5 @@
 'use client';
+import {protectPosted,videoChecks} from '@/lib/video-queue.mjs';
 import {useExclusions} from './use-exclusions';
 import {ToastStack} from './ytct-toast';
 import React,{createContext,useCallback,useContext,useEffect,useMemo,useRef,useState} from 'react';
@@ -12,7 +13,7 @@ import {verifiedNewViewerEvents} from '@/lib/comment-freshness.mjs';
 import type {VerifiedNewViewerEvent} from '@/lib/comment-freshness.mjs';
 type Status={authorized:boolean;configured:boolean;youtubeReady?:boolean;aiReady?:boolean;defaultModel?:string;allowedModels?:string[]};
 type SyncState={phase:string;videosFetched:number;threadsFetched:number;videosDone:boolean;threadsDone:boolean;working:boolean;quota:number;lastRun?:number};
-type TrackerContextType={work:ReturnType<typeof useExclusions>;status:Status|null;booting:boolean;channel:Channel|null;connected:boolean;connecting:boolean;videos:Video[];threads:Thread[];sync:SyncState;error:string;newIds:Set<string>;newEvents:VerifiedNewViewerEvent[];sessionUsage:Usage&{calls:number};login:(password:string)=>Promise<void>;logout:()=>Promise<void>;retryChannel:()=>Promise<void>;refresh:()=>Promise<void>;refreshVideo:(videoId:string)=>Promise<void>;upsertThread:(threadId:string,replies:Thread['replies'])=>void;moderateComment:(commentId:string,parentId?:string)=>void;clearCache:()=>Promise<void>;deleteDrafts:()=>Promise<void>;recordUsage:(u:Usage)=>void;markSeen:(id:string)=>void;};
+type TrackerContextType={work:ReturnType<typeof useExclusions>;status:Status|null;booting:boolean;channel:Channel|null;connected:boolean;connecting:boolean;videos:Video[];threads:Thread[];sync:SyncState;error:string;newIds:Set<string>;newEvents:VerifiedNewViewerEvent[];sessionUsage:Usage&{calls:number};login:(password:string)=>Promise<void>;logout:()=>Promise<void>;retryChannel:()=>Promise<void>;refresh:()=>Promise<void>;refreshVideo:(videoId:string)=>Promise<void>;recheckVideo:(videoId:string)=>void;upsertThread:(threadId:string,replies:Thread['replies'],postedId?:string)=>void;moderateComment:(commentId:string,parentId?:string)=>void;clearCache:()=>Promise<void>;deleteDrafts:()=>Promise<void>;recordUsage:(u:Usage)=>void;markSeen:(id:string)=>void;};
 const initialSync:SyncState={phase:'대기 중',videosFetched:0,threadsFetched:0,videosDone:false,threadsDone:false,working:false,quota:0};
 const TrackerContext=createContext<TrackerContextType|null>(null);
 const cacheDelay=750;
@@ -34,6 +35,7 @@ export function TrackerProvider({children}:{children:React.ReactNode}){
   // Cache restoration is asynchronous. A real state transition is needed before starting the initial sync.
   const [hydratedChannelId,setHydratedChannelId]=useState('');
   const channelRef=useRef<Channel|null>(null);const connectedRef=useRef(false);const syncing=useRef(false);const started=useRef(false);const baseline=useRef(false);
+  const postedGuards=useRef(new Map<string,{id:string;until:number}>());
   const hiddenModerated=useRef<Map<string,number>>(new Map());const currentThreads=useRef<Thread[]>([]);const currentVideos=useRef<Video[]>([]);const lastVerified=useRef(0);const lastFeedChecked=useRef(0);const deliveredActivity=useRef(new Set<string>());const firstForegroundCheck=useRef(false);const checkingRecent=useRef(false);const lastFullVerified=useRef(0);const shouldFullSync=useRef(true);const roundRobin=useRef(0);const pauseUntil=useRef(0);const clearedCache=useRef(false);const channelToken=useRef(0);
   const setVideosSafe=useCallback((updater:(prev:Video[])=>Video[])=>{const next=updater(currentVideos.current);currentVideos.current=next;setVideos(next)},[]);
   const setThreadsSafe=useCallback((updater:(prev:Thread[])=>Thread[])=>{const next=updater(currentThreads.current);currentThreads.current=next;setThreads(next)},[]);
@@ -43,8 +45,11 @@ export function TrackerProvider({children}:{children:React.ReactNode}){
     const hidden=new Set(hiddenModerated.current.keys());items=withoutModerated(items,hidden);
     const existing=new Map(withoutModerated(currentThreads.current,hidden).map(t=>[t.id,t]));
     const discoveries:VerifiedNewViewerEvent[]=[];
-    for(const item of items){
-      const previous=existing.get(item.id);
+    const now=Date.now();
+    for(const [key,g] of postedGuards.current)if(g.until<=now)postedGuards.current.delete(key);
+    for(const raw of items){
+      const previous=existing.get(raw.id);
+      const item:Thread=protectPosted(raw,previous,postedGuards.current.get(raw.id),now);
       if(notify&&baseline.current){
         const since=previous?.checkedAt&&previous.checkedAt<=Date.now()?previous.checkedAt:feedSince;
         discoveries.push(...verifiedNewViewerEvents(previous,item,channelRef.current?.id||'',since));
@@ -114,7 +119,31 @@ export function TrackerProvider({children}:{children:React.ReactNode}){
       setSync(s=>({...s,phase:partial?'일시 중지':'동기화 완료',videosDone:!partial,threadsDone:!partial,working:false,lastRun:Date.now()}));
     }catch(e){const msg=e instanceof Error?e.message:'동기화 오류';pauseUntil.current=Date.now()+(msg.includes('할당량')||msg.includes('quota')?60*60*1000:2*60*1000);setError(msg);setSync(s=>({...s,working:false,phase:'오류 발생 · 재시도 가능'}))}finally{syncing.current=false}
   },[mergeThreads,mergeVideos]);
-  const refreshVideo=useCallback(async(videoId:string)=>{if(!channelRef.current)return;try{let cursor:string|undefined;do{const params=new URLSearchParams({videoId});if(cursor)params.set('cursor',cursor);const page:ApiPage<Thread>=await api<ApiPage<Thread>>(`/api/threads?${params}`);mergeThreads(page.items,false);cursor=page.nextPageToken;if(document.hidden)break;}while(cursor)}catch(e){setError(e instanceof Error?e.message:'영상 댓글 갱신 오류')}},[mergeThreads]);
+  const refreshVideo=useCallback(async(videoId:string,afterAction=false)=>{
+    if(!channelRef.current)return;
+    const generation=channelToken.current;
+    try{
+      let cursor:string|undefined;
+      do{
+        const params=new URLSearchParams({videoId});
+        if(cursor)params.set('cursor',cursor);
+        if(afterAction)params.set('verify','1');
+        const page=await api<ApiPage<Thread>>(`/api/threads?${params}`);
+        if(generation!==channelToken.current)return;
+        mergeThreads(page.items.filter(item=>item.videoId===videoId),false);
+        setSync(s=>({...s,quota:s.quota+(page.quotaUnits||1)}));
+        cursor=page.nextPageToken;
+        if(document.hidden)break;
+      }while(cursor);
+    }catch(e){
+      if(generation===channelToken.current)setError(e instanceof Error?e.message:'영상 댓글 갱신 오류');
+    }
+  },[mergeThreads]);
+  const checks=useMemo(()=>videoChecks((videoId:string)=>refreshVideo(videoId,true)),[refreshVideo]);
+  useEffect(()=>{
+    const guards=postedGuards.current;
+    return ()=>{checks.clear();guards.clear()};
+  },[checks,channel?.id]);
   useEffect(()=>{
     if(!connected||!channel||hydratedChannelId!==channel.id||!started.current||syncing.current||!shouldFullSync.current)return;
     void refresh();
@@ -177,7 +206,11 @@ export function TrackerProvider({children}:{children:React.ReactNode}){
       window.removeEventListener('online',onActive);
     };
   },[refresh,mergeThreads,sync.threadsDone,hydratedChannelId]);
-  const upsertThread=useCallback((threadId:string,replies:Thread['replies'])=>{const cleanReplies=(Array.isArray(replies)?replies:[]).filter(r=>r&&typeof r.id==='string'&&!hiddenModerated.current.has(r.id));setThreadsSafe(old=>withoutModerated(old,new Set(hiddenModerated.current.keys())).map(t=>t.id===threadId?{...t,replies:cleanReplies,totalReplyCount:cleanReplies.length,checkedAt:Date.now()}:t));setNewIds(old=>{const next=new Set(old);next.delete(threadId);return next})},[setThreadsSafe]);
+  const upsertThread=useCallback((threadId:string,replies:Thread['replies'],postedId?:string)=>{
+    if(postedId&&replies.some(r=>r.id===postedId&&r.authorChannelId===channelRef.current?.id)){
+      postedGuards.current.set(threadId,{id:postedId,until:Date.now()+90000});
+    }else if(!postedId)postedGuards.current.delete(threadId);
+    const cleanReplies=(Array.isArray(replies)?replies:[]).filter(r=>r&&typeof r.id==='string'&&!hiddenModerated.current.has(r.id));setThreadsSafe(old=>withoutModerated(old,new Set(hiddenModerated.current.keys())).map(t=>t.id===threadId?{...t,replies:cleanReplies,totalReplyCount:cleanReplies.length,checkedAt:Date.now()}:t));setNewIds(old=>{const next=new Set(old);next.delete(threadId);return next})},[setThreadsSafe]);
   const moderateComment=useCallback((commentId:string,parentId?:string)=>{
     const id=channelRef.current?.id;if(!id)return;
     hiddenModerated.current.set(commentId,Date.now()+MODERATION_HIDE_MS);
@@ -189,10 +222,10 @@ export function TrackerProvider({children}:{children:React.ReactNode}){
   const deleteDrafts=async()=>{if(channel)await clearDrafts(channel.id)};
   const recordUsage=(u:Usage)=>setSessionUsage(old=>({...u,inputTokens:old.inputTokens+u.inputTokens,outputTokens:old.outputTokens+u.outputTokens,totalTokens:old.totalTokens+u.totalTokens,calls:old.calls+1}));
   const markSeen=(id:string)=>setNewIds(old=>{const next=new Set(old);next.delete(id);return next});
-  useEffect(()=>{const channel=new BroadcastChannel('ytct:reply');channel.onmessage=(ev)=>{if(ev.data?.type==='moderated'&&ev.data?.channelId===channelRef.current?.id&&typeof ev.data.commentId==='string'){moderateComment(ev.data.commentId,ev.data.parentId);return;}if(ev.data?.type==='changed'&&ev.data?.channelId===channelRef.current?.id&&ev.data?.threadId){if(Array.isArray(ev.data.replies))upsertThread(ev.data.threadId,ev.data.replies);else void refreshVideo(ev.data.videoId)}};return()=>channel.close()},[upsertThread,refreshVideo,moderateComment]);
+  useEffect(()=>{const channel=new BroadcastChannel('ytct:reply');channel.onmessage=(ev)=>{if(ev.data?.type==='moderated'&&ev.data?.channelId===channelRef.current?.id&&typeof ev.data.commentId==='string'){moderateComment(ev.data.commentId,ev.data.parentId);return;}if(ev.data?.type==='changed'&&ev.data?.channelId===channelRef.current?.id&&ev.data?.threadId){if(Array.isArray(ev.data.replies))upsertThread(ev.data.threadId,ev.data.replies,ev.data.postedId);else void refreshVideo(ev.data.videoId)}};return()=>channel.close()},[upsertThread,refreshVideo,moderateComment]);
   // Callbacks close over the latest channel/authorization state; do not memoize with missing dependencies.
   const work=useExclusions(connected?channel?.id||'':'',threads);
-  const value:TrackerContextType={work,status,booting,channel,connected,connecting,videos,threads:work.visible,sync,error,newIds,newEvents,sessionUsage,login,logout,retryChannel,refresh,refreshVideo,upsertThread,moderateComment,clearCache,deleteDrafts,recordUsage,markSeen};
+  const value:TrackerContextType={recheckVideo:checks.request,work,status,booting,channel,connected,connecting,videos,threads:work.visible,sync,error,newIds,newEvents,sessionUsage,login,logout,retryChannel,refresh,refreshVideo,upsertThread,moderateComment,clearCache,deleteDrafts,recordUsage,markSeen};
   return <TrackerContext.Provider value={value}><ToastStack key={channel?.id||'guest'}/>{children}</TrackerContext.Provider>;
 }
 export function useTracker(){const context=useContext(TrackerContext);if(!context)throw new Error('Missing TrackerProvider');return context;}
